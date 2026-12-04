@@ -39,6 +39,7 @@ class MainWindow(QMainWindow):
         self.capture_keys = False
         self.banners = {}
         self.focus_mode = False
+        self._overlay = None
         self._last_seq = -1
         self.setWindowTitle("Keyboard Studio")
         self.setMinimumSize(1080, 660)
@@ -581,12 +582,33 @@ class MainWindow(QMainWindow):
                 "Bring back the sidebar and settings." if on else
                 "Hide everything but the keyboard. Press F11 or Esc to come back.")
 
+    def _toggle_overlay(self, kind, make):
+        """One overlay at a time: the same shortcut again closes it, another
+        shortcut swaps it for its own overlay."""
+        current = self._overlay
+        if current is not None:
+            current.dismiss()
+            if current.kind == kind:
+                return None
+        overlay = make()
+        overlay.kind = kind
+        overlay.closed.connect(lambda o=overlay: self._overlay_closed(o))
+        self._overlay = overlay
+        overlay.open()
+        return overlay
+
+    def _overlay_closed(self, overlay):
+        if self._overlay is overlay:
+            self._overlay = None
+
     def show_shortcuts(self):
-        ShortcutSheet(self.centralWidget()).open()
+        self._toggle_overlay("shortcuts", lambda: ShortcutSheet(self.centralWidget()))
 
     def open_palette(self):
-        self.palette = CommandPalette(self.centralWidget(), self._commands())
-        self.palette.open()
+        palette = self._toggle_overlay(
+            "palette", lambda: CommandPalette(self.centralWidget(), self._commands()))
+        if palette is not None:
+            self.palette = palette
 
     def _surprise(self):
         choices = [m for m in catalog.MODES if m.id not in (self.studio.mode.id, "screen")]

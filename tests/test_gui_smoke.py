@@ -213,6 +213,27 @@ class TestStudio(unittest.TestCase):
         self.pump(0.1)
         self.assertFalse(self.win.stage.snapshot().isNull())
 
+    def test_overlays_toggle_and_never_stack(self):
+        from gui.widgets.palette import Overlay
+
+        def open_overlays():
+            self.pump(0.05)
+            return [o for o in self.win.centralWidget().findChildren(Overlay) if o.isVisible()]
+        for o in open_overlays():
+            o.dismiss()
+        for _ in range(5):
+            self.win.show_shortcuts()
+        self.assertEqual(len(open_overlays()), 1)
+        self.win.show_shortcuts()
+        self.assertEqual(len(open_overlays()), 0)
+        self.win.show_shortcuts()
+        self.win.open_palette()
+        shown = open_overlays()
+        self.assertEqual(len(shown), 1)
+        self.assertIs(shown[0], self.win.palette)
+        self.win.open_palette()
+        self.assertEqual(open_overlays(), [])
+
     def test_status_bar_follows_live(self):
         self.studio.select_mode("solid")
         self.assertTrue(self.studio.set_send(True))
