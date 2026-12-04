@@ -355,9 +355,10 @@ on a bass-heavy track it looks the best.
 ## Desktop app (Keyboard Studio)
 
 If you'd rather click than type, Keyboard Studio shows every effect on a
-realistic on-screen copy of your keyboard. Pick an effect on the left, watch it
-run in the middle, and tune it with the controls underneath. Hover over any
-button, slider or key and a tooltip tells you what it does.
+realistic on-screen copy of your keyboard, sitting on a dark stage that takes on
+the colors it shows. Pick an effect on the left, watch it run in the middle, and
+tune it with the controls underneath. Hover over any button, slider or key and a
+tooltip tells you what it does, or press Ctrl+K and type what you want.
 
 ### Download it (AppImage)
 
@@ -423,31 +424,54 @@ git tag v1.0.0 && git push origin v1.0.0
 
 - **Left sidebar:** every effect, grouped into Static & Animated, Music
   Visualizer, Typing Effects and Screen Sync, plus your saved presets. Type in
-  the search box to filter.
-- **Center:** the keyboard preview, running live. Hover a key to see its exact
-  color. For typing effects, click keys on the preview or just type.
-- **Below the preview:** the adjustments for the selected effect. Changes apply
-  instantly. A dot next to a setting means you changed it from the default.
-  Double-click a slider to reset it, or type an exact number into the box next
-  to it. **Reset** puts the whole effect back to its defaults.
-- **Header:** pick your keyboard model and check whether it's connected. The Hive
-  65 and the Aula F75 share a USB id, so the app can't tell them apart; pick
-  yours once and it's remembered.
+  the filter box to narrow the list, or click a group's title to fold it away.
+  Whatever is lighting the keyboard right now gets a little bouncing equalizer,
+  and the **Now playing** card at the bottom shows it with a button to stop it.
+  The logo's six tiny keys glow with the preview.
+- **Center, the stage:** the keyboard preview, running live. Its light spills
+  onto the stage and reflects off the desk, so you can judge an effect at a
+  glance. Hover a key to see its exact color; for typing effects, click keys on
+  the preview or just type. Along the bottom you get the frame's main colors
+  (click one to copy its hex) and a graph of how bright the board has been over
+  the last few seconds, which is where music effects show their beat.
+- **Stage buttons** (top right of the stage): hide the key labels, turn the glow
+  and reflection off for a flat view, take a **snapshot** (copied to the
+  clipboard and saved to `~/Pictures/Keyboard Studio/`), and **focus mode**
+  (F11), which hides everything but the keyboard. Esc brings it all back.
+- **Below the stage:** the adjustments for the selected effect. Changes apply
+  instantly. A dot next to a setting means you changed it from the default, and
+  a small reset arrow next to it puts just that one back. Double-click a slider
+  to reset it, or type an exact number into the box next to it; the tick on the
+  track marks the default. **Reset all** puts the whole effect back.
+- **Header:** the command bar (Ctrl+K), your keyboard model and whether it's
+  connected. The Hive 65 and the Aula F75 share a USB id, so the app can't tell
+  them apart; pick yours once and it's remembered.
+
+**Command palette (Ctrl+K):** type a few letters to jump to any effect or
+preset, switch theme or keyboard model, or run an action like going live,
+running in the background or taking a snapshot. Letters only need to appear
+in order, so `eqb` finds Equalizer Bars and `bg` finds Run in background.
+**Surprise me** picks a random effect.
+
+Single colors (like Solid Color or the two ends of Gradient) have a row of
+common colors under them for one-click picks.
 
 For multicolor effects (the music visualizers and most typing effects), the
 **Gradient colors** row lets you pick the colors the gradient flows through.
 Use **+** and **−** to add or remove colors (2 to 6), and the reset arrow to go
-back to the built-in palette.
+back to the built-in palette. The bar underneath shows how they blend.
 
 The preview works with the keyboard unplugged, so you can try everything first.
 
 ### Lighting up the real keyboard
 
 - **Live on keyboard** (Ctrl+L) mirrors the preview on the board while you
-  experiment, so every slider move shows up on the keys.
+  experiment, so every slider move shows up on the keys. The pill glows green
+  while it's on.
 - **Run in background** (Ctrl+B) keeps the effect going after you close the
   app. It starts the command-line tool as a small background process with no
-  window. A **Stop** button appears in the header while it runs.
+  window. The **Now playing** card in the sidebar shows it while it runs, with
+  a stop button.
 - If the preview is live when you close the window, the app hands it to a
   background effect so your lighting doesn't drop. You can turn that off in
   Settings.
@@ -472,9 +496,10 @@ two effects never fight and flicker. From a terminal,
 
 ### Settings
 
-- **Themes:** seven ready-made looks (the default is near-black with a lemon
-  accent), or pick your own background and accent colors. Everything else adapts
-  to them.
+- **Themes:** eleven ready-made looks (the default is near-black with a lemon
+  accent; Aurora, Synthwave, Ember and Phosphor lean colorful), or pick your own
+  background and accent colors. Everything else adapts to them. You can also
+  switch theme from the command palette.
 - **Launch on login:** starts the app hidden in the system tray when you log in
   and turns your last background effect back on.
 - **Close to tray:** keep the app in the tray instead of quitting when you close
@@ -492,12 +517,18 @@ tray icon needs a tray in your bar (waybar's `tray` module, for example).
 
 | Shortcut | What it does                     |
 | -------- | -------------------------------- |
+| Ctrl+K   | command palette (also Ctrl+P)    |
 | Ctrl+L   | toggle Live on keyboard          |
 | Ctrl+B   | run the effect in the background |
 | Ctrl+S   | save the current setup as preset |
-| Ctrl+F   | search effects                   |
+| Ctrl+F   | filter the effect list           |
 | Ctrl+,   | open Settings                    |
+| F11      | focus mode (Esc to leave)        |
+| Ctrl+/   | show all shortcuts               |
 | ↑ / ↓    | move through the effect list     |
+
+None of them is a bare key, because typing effects listen to plain key presses
+in the window.
 
 ### When something's missing
 
