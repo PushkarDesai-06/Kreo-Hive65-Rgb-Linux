@@ -535,6 +535,14 @@ class ChipButton(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
         hot = self.underMouse()
+        if self.isChecked():
+            p.setPen(QPen(qc("fg"), 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(r)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#" + self.hx))
+            p.drawEllipse(r.adjusted(3, 3, -3, -3))
+            return
         p.setPen(QPen(qc("fg") if hot else qc("border_strong"), 1.5 if hot else 1))
         p.setBrush(QColor("#" + self.hx))
         p.drawEllipse(r if hot else r.adjusted(1, 1, -1, -1))

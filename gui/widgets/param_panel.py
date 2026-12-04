@@ -7,8 +7,8 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QVBoxLayout, QW
 
 from color import COLORFUL_PALETTE
 from gui import sources, theme
-from gui.widgets.controls import (Card, ColorSwatch, Segmented, Slider, Switch, button,
-                                  label, qc)
+from gui.widgets.controls import (PRESET_COLORS, Card, ChipButton, ColorSwatch, Segmented,
+                                  Slider, Switch, button, label, qc)
 from gui.widgets.tooltip import set_tip
 
 GROUPS = (
@@ -175,6 +175,7 @@ class ParamPanel(QWidget):
             set_tip(sw, prm.label, prm.tooltip, self._hint(prm))
             sw.colorChanged.connect(lambda hx, n=prm.name: self._set(n, hx))
             head.addWidget(sw)
+            lay.addLayout(self._quick_colors(prm, sw, v or prm.default))
         elif prm.kind == "colors":
             head.addLayout(self._colors(prm, v))
             bar = self._bars[prm.name] = GradientBar(self._color_list(prm, v))
@@ -282,6 +283,29 @@ class ParamPanel(QWidget):
         sl.resetRequested.connect(reset)
         edit.editingFinished.connect(from_edit)
         return w
+
+    def _quick_colors(self, prm, swatch, current):
+        """One-click chips under a single color, for the common picks."""
+        row = QHBoxLayout()
+        row.setSpacing(7)
+        chips = []
+        for hx in PRESET_COLORS:
+            chip = ChipButton(hx, size=22)
+            chip.setCheckable(True)
+            chip.setChecked(hx == (current or "").lower())
+            set_tip(chip, f"#{hx}", f"Use this for {prm.label.lower()}.")
+            chips.append(chip)
+
+            def pick(_=False, h=hx, n=prm.name):
+                swatch.setValue(h)
+                for c in chips:
+                    c.setChecked(c.hx == h)
+                self._set(n, h)
+            chip.clicked.connect(pick)
+            row.addWidget(chip)
+        swatch.colorChanged.connect(lambda h: [c.setChecked(c.hx == h) for c in chips])
+        row.addStretch(1)
+        return row
 
     def _color_list(self, prm, v):
         if prm.count_from:
