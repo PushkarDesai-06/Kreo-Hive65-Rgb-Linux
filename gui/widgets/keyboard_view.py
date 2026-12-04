@@ -1,22 +1,42 @@
-"""The on-screen keyboard: realistic keycaps (from the profile's visual layout,
-or the plain col/row grid when a profile has none) lit with the live frame.
+"""The on-screen keyboard, drawn like the real thing seen from above (keys
+come from the profile's visual layout, or the plain col/row grid when a
+profile has none) and lit with the live frame.
 
-Each key gets a tinted keycap, a shine-through legend and optionally a soft
-additive light bleed in its LED color, so neighbouring keys blend the way the
-real board does. Clicking a key sends a press/release, which drives the
-typing effects."""
+The physical board never changes color: a graphite case with a bevel, a
+recessed plate and opaque charcoal keycaps with a visible top surface. Only
+light does: each LED sits under its key toward the front, so it glows on the
+plate in the gaps, catches the cap's front skirt and shines through the
+legend. With light bleed on, the plate glow is soft and blends between
+neighbours, as it does in a dark room.
+
+Everything unlit is rendered once per size into two cached layers (case and
+plate below the light, keycaps above it), so a frame only paints light and
+legends. Clicking a key sends a press/release, which drives the typing
+effects."""
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from gui import legends, theme
 from gui.widgets.tooltip import tip
 from kbd_profiles import KeyCap
 
-PAD = 0.38       # case padding around the keys, in key units
-GAP = 0.075      # gap between neighbouring keycaps, in key units
+PAD = 0.42       # case padding around the keys, in key units
+GAP = 0.06       # gap between neighbouring keycaps, in key units
+PLATE = 0.12     # plate margin around the keys, in key units
+
+CASE_TOP, CASE_BOTTOM = QColor("#26272b"), QColor("#1b1c1f")
+CASE_EDGE = QColor("#0b0b0c")
+PLATE_COLOR = QColor("#0c0c0e")
+SKIRT_BACK, SKIRT_FRONT = QColor("#151618"), QColor("#24252a")
+SKIRT_SIDE = QColor(0, 0, 0, 60)
+TOP_BACK, TOP_FRONT = QColor("#2c2d32"), QColor("#26272b")
+CAP_EDGE = QColor("#09090a")
+LEGEND_OFF = QColor("#6b6d73")
+WHITE = QColor(255, 255, 255)
 
 
 def _mix(a, b, t):
@@ -39,11 +59,12 @@ class KeyboardView(QWidget):
         self.pressed = None
         self.show_legends = True
         self.glow = True
+        self._layers = None   # (key, case pixmap, keycaps pixmap)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        theme.ThemeManager.get().changed.connect(self.update)
+        theme.ThemeManager.get().changed.connect(self._invalidate)
 
     def set_legends(self, on):
         self.show_legends = on
@@ -70,8 +91,8 @@ class KeyboardView(QWidget):
         self.order = [n for n, _c, _r in profile.keys_tuples]
         self.colors = {n: (0, 0, 0) for n in self.order}
         self.hover = self.pressed = None
+        self._invalidate()
         self.boardMoved.emit()
-        self.update()
 
     def set_frame(self, colors):
         if self.profile is None or colors is None:
@@ -90,6 +111,11 @@ class KeyboardView(QWidget):
         ox = round(avail.left() + (avail.width() - w) / 2)
         oy = round(avail.top() + (avail.height() - h) / 2)
         return u, QRectF(ox, oy, w, h)
+
+    def _top_rect(self, rect, u):
+        """The keycap's top surface: inset from the footprint, more at the
+        front, where the sculpted skirt is taller."""
+        return rect.adjusted(u * 0.1, u * 0.055, -u * 0.1, -u * 0.16)
 
     def _cap_rect(self, cap, u, case):
         g = GAP * u / 2
@@ -145,163 +171,277 @@ class KeyboardView(QWidget):
             self.update()
 
     # -- painting -----------------------------------------------------------
+    def _invalidate(self):
+        self._layers = None
+        self.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._layers = None
+        self.boardMoved.emit()
+        self.update()
+
     def paintEvent(self, _ev):
         if not self.caps:
             return
         u, case = self._metrics()
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr)
+        if self._layers is None or self._layers[0] != key:
+            self._layers = (key, self._render(self._paint_case, u, case, dpr),
+                            self._render(self._paint_caps, u, case, dpr))
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        self._paint_board(p, u, case)
+        p.drawPixmap(0, 0, self._layers[1])
+        self._paint_plate_light(p, u, case)
+        p.drawPixmap(0, 0, self._layers[2])
+        self._paint_cap_light(p, u, case)
+        self._paint_legends(p, u, case)
+        self._paint_states(p, u, case)
 
-    def _paint_board(self, p, u, case):
-        t = theme.tokens()
+    def _render(self, paint, u, case, dpr):
+        pm = QPixmap(max(1, int(self.width() * dpr)), max(1, int(self.height() * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        paint(p, u, case)
+        p.end()
+        return pm
+
+    def _plate_rect(self, u, case):
+        m = (PAD - PLATE) * u
+        return case.adjusted(m, m, -m, -m)
+
+    def _lit_caps(self, u, case):
+        for name, cap in self.caps.items():
+            if not cap.lit or cap.shape == "knob":
+                continue
+            r, g, b = self.colors.get(name, (0, 0, 0))
+            if max(r, g, b) >= 6:
+                yield name, cap, self._cap_rect(cap, u, case), QColor(r, g, b), max(r, g, b) / 255.0
+
+    # -- static layers --------------------------------------------------------
+    def _paint_case(self, p, u, case):
         dark = theme.ThemeManager.get().theme.dark
-
-        p.setBrush(QColor(t["case"]))
-        p.setPen(QPen(QColor(t["case_edge"]), 1))
-        p.drawRoundedRect(case.adjusted(0.5, 0.5, -0.5, -0.5), 0.22 * u, 0.22 * u)
-
-        if self.glow:
-            self._paint_underglow(p, u, case, dark)
-
-        cap_base = QColor(t["cap"])
-        edge = QColor(t["cap_edge"])
-        white = QColor(255, 255, 255)
-        legend_off = QColor(t["subtle"])
-        font = QFont(theme.FONT_FAMILY)
-        font.setWeight(QFont.Medium)
-        for name, cap in self.caps.items():
-            r, g, b = self.colors.get(name, (0, 0, 0))
-            led = QColor(r, g, b)
-            lvl = max(r, g, b) / 255.0
-            rect = self._cap_rect(cap, u, case)
-            down = name == self.pressed
-            if down:
-                rect = rect.adjusted(u * 0.02, u * 0.02, -u * 0.02, -u * 0.02)
-            rad = 0.1 * u
-            if cap.shape == "knob" or not cap.lit:
-                self._paint_knob(p, rect, u, name == self.hover)
-                continue
-            skirt = _mix(cap_base, led, 0.5 * lvl ** 0.8)
-            top = _mix(_mix(cap_base, white, 0.05 if dark else 0.0), led, 0.3 * lvl ** 0.8)
-
-            if cap.shape == "circle":
-                d = min(rect.width(), rect.height())
-                cr = QRectF(rect.center().x() - d / 2, rect.center().y() - d / 2, d, d)
-                p.setPen(QPen(edge, 1))
-                p.setBrush(skirt)
-                p.drawEllipse(cr)
-                p.setBrush(top)
-                p.drawEllipse(cr.adjusted(d * 0.14, d * 0.14, -d * 0.14, -d * 0.14))
-                p.setPen(QPen(_mix(edge, led, 0.5 * lvl), max(1.0, u * 0.02)))
-                c = cr.center()
-                for i in range(12):
-                    a = i * math.pi / 6
-                    p.drawLine(QPointF(c.x() + math.cos(a) * d * 0.36, c.y() + math.sin(a) * d * 0.36),
-                               QPointF(c.x() + math.cos(a) * d * 0.46, c.y() + math.sin(a) * d * 0.46))
-                continue
-
-            p.setPen(QPen(_mix(edge, led, 0.35 * lvl), 1))
-            p.setBrush(skirt)
-            p.drawRoundedRect(rect, rad, rad)
-            inner = rect.adjusted(u * 0.09, u * 0.05, -u * 0.09, -u * 0.14)
+        rad = 0.2 * u
+        for i, a in ((14, 10), (9, 16), (5, 24), (2, 34)):
             p.setPen(Qt.NoPen)
-            p.setBrush(top)
-            p.drawRoundedRect(inner, rad * 0.8, rad * 0.8)
+            p.setBrush(QColor(0, 0, 0, a if dark else a // 2))
+            p.drawRoundedRect(case.adjusted(-i * 0.6, -i * 0.2 + i * 0.5, i * 0.6, i * 0.9), rad + i, rad + i)
+        body = QLinearGradient(case.topLeft(), case.bottomLeft())
+        body.setColorAt(0, CASE_TOP)
+        body.setColorAt(1, CASE_BOTTOM)
+        p.setPen(QPen(CASE_EDGE, 1))
+        p.setBrush(body)
+        p.drawRoundedRect(case.adjusted(0.5, 0.5, -0.5, -0.5), rad, rad)
+        bevel = QLinearGradient(case.topLeft(), case.bottomLeft())
+        bevel.setColorAt(0, QColor(255, 255, 255, 34))
+        bevel.setColorAt(0.08, QColor(255, 255, 255, 8))
+        bevel.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setPen(QPen(bevel, 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(case.adjusted(1.5, 1.5, -1.5, -1.5), rad - 1, rad - 1)
 
-            if name == self.hover:
-                p.setPen(QPen(theme.qcolor("fg", 0.7), 1))
-                p.setBrush(Qt.NoBrush)
-                p.drawRoundedRect(rect.adjusted(-1.5, -1.5, 1.5, 1.5), rad + 1, rad + 1)
+        plate = self._plate_rect(u, case)
+        prad = 0.08 * u
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 14))
+        p.drawRoundedRect(plate.adjusted(-1, -1, 1, 1.5), prad + 1, prad + 1)
+        p.setBrush(PLATE_COLOR)
+        p.drawRoundedRect(plate, prad, prad)
+        lip = QLinearGradient(plate.topLeft(), QPointF(plate.left(), plate.top() + u * 0.3))
+        lip.setColorAt(0, QColor(0, 0, 0, 150))
+        lip.setColorAt(1, QColor(0, 0, 0, 0))
+        p.setBrush(lip)
+        p.drawRoundedRect(plate, prad, prad)
 
-            text = legends.legend(name, cap.legend) if self.show_legends else None
-            if text:
-                size = u * (0.22 if len(text) <= 2 else 0.17 if len(text) <= 5 else 0.15)
-                font.setPixelSize(max(8, int(size)))
-                p.setFont(font)
-                fm = QFontMetricsF(font)
-                text = fm.elidedText(text, Qt.ElideRight, inner.width() - 4)
-                if lvl < 0.06:
-                    lc = legend_off
-                else:
-                    lc = _mix(led, white, 0.55)
-                    lc.setAlpha(int(140 + 115 * min(1.0, lvl * 1.4)))
-                p.setPen(lc)
-                p.drawText(inner, Qt.AlignCenter, text)
-
-
-    def _paint_underglow(self, p, u, case, dark):
-        """Additive light under every key, so neighbouring LEDs blend like light
-        does. Drawn at half resolution: it is a blur, and that quarters its cost."""
-        scale = 0.5
-        layer = QImage(int(case.width() * scale) + 2, int(case.height() * scale) + 2,
-                       QImage.Format_ARGB32_Premultiplied)
-        layer.fill(Qt.transparent)
-        gp = QPainter(layer)
-        gp.setRenderHint(QPainter.Antialiasing)
-        gp.scale(scale, scale)
-        gp.translate(-case.topLeft())
-        gp.setCompositionMode(QPainter.CompositionMode_Plus if dark
-                              else QPainter.CompositionMode_SourceOver)
-        gp.setPen(Qt.NoPen)
+    def _paint_caps(self, p, u, case):
         for name, cap in self.caps.items():
-            r, g, b = self.colors.get(name, (0, 0, 0))
-            if max(r, g, b) < 5 or not cap.lit:
-                continue
             rect = self._cap_rect(cap, u, case)
-            rad = max(rect.width(), rect.height()) * 0.5 + u * 0.55
-            rg = QRadialGradient(rect.center(), rad)
-            rg.setColorAt(0.0, QColor(r, g, b, 150 if dark else 90))
-            rg.setColorAt(0.55, QColor(r, g, b, 55 if dark else 30))
-            rg.setColorAt(1.0, QColor(r, g, b, 0))
-            gp.setBrush(rg)
-            gp.drawEllipse(rect.center(), rad, rad * (0.75 if cap.w > 1.5 else 1.0))
-        gp.end()
-        p.save()
-        p.setClipRect(case.adjusted(2, 2, -2, -2))
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.setCompositionMode(QPainter.CompositionMode_Plus if dark
-                             else QPainter.CompositionMode_SourceOver)
-        p.drawImage(QRectF(case.left(), case.top(), layer.width() / scale, layer.height() / scale),
-                    layer)
-        p.restore()
+            if cap.shape == "knob" or not cap.lit:
+                self._paint_knob(p, rect, u)
+            elif cap.shape == "circle":
+                self._paint_round_cap(p, rect, u)
+            else:
+                self._paint_cap(p, rect, u)
 
-    def _paint_knob(self, p, rect, u, hover):
-        """A volume knob: no LED, so it ignores the frame and stays brushed metal."""
-        t = theme.tokens()
+    def _paint_cap(self, p, rect, u):
+        rad = 0.09 * u
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 90))
+        p.drawRoundedRect(rect.translated(0, u * 0.025), rad, rad)
+        skirt = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        skirt.setColorAt(0, SKIRT_BACK)
+        skirt.setColorAt(1, SKIRT_FRONT)
+        p.setPen(QPen(CAP_EDGE, 1))
+        p.setBrush(skirt)
+        p.drawRoundedRect(rect, rad, rad)
+        sides = QLinearGradient(rect.topLeft(), rect.topRight())
+        sides.setColorAt(0, SKIRT_SIDE)
+        sides.setColorAt(0.12, QColor(0, 0, 0, 0))
+        sides.setColorAt(0.88, QColor(0, 0, 0, 0))
+        sides.setColorAt(1, SKIRT_SIDE)
+        p.setPen(Qt.NoPen)
+        p.setBrush(sides)
+        p.drawRoundedRect(rect, rad, rad)
+
+        top = self._top_rect(rect, u)
+        trad = 0.07 * u
+        face = QLinearGradient(top.topLeft(), top.bottomLeft())
+        face.setColorAt(0, TOP_BACK)
+        face.setColorAt(1, TOP_FRONT)
+        p.setBrush(face)
+        p.setPen(QPen(QColor(0, 0, 0, 70), 1))
+        p.drawRoundedRect(top, trad, trad)
+        dish = QRadialGradient(top.center(), max(top.width(), top.height()) * 0.6)
+        dish.setColorAt(0, QColor(0, 0, 0, 18))
+        dish.setColorAt(1, QColor(0, 0, 0, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(dish)
+        p.drawRoundedRect(top, trad, trad)
+        p.setPen(QPen(QColor(255, 255, 255, 16), 1))
+        p.drawLine(QPointF(top.left() + trad, top.top() + 1.5), QPointF(top.right() - trad, top.top() + 1.5))
+
+    def _paint_round_cap(self, p, rect, u):
+        d = min(rect.width(), rect.height())
+        cr = QRectF(rect.center().x() - d / 2, rect.center().y() - d / 2, d, d)
+        skirt = QLinearGradient(cr.topLeft(), cr.bottomLeft())
+        skirt.setColorAt(0, SKIRT_BACK)
+        skirt.setColorAt(1, SKIRT_FRONT)
+        p.setPen(QPen(CAP_EDGE, 1))
+        p.setBrush(skirt)
+        p.drawEllipse(cr)
+        top = cr.adjusted(d * 0.12, d * 0.08, -d * 0.12, -d * 0.16)
+        face = QLinearGradient(top.topLeft(), top.bottomLeft())
+        face.setColorAt(0, TOP_BACK)
+        face.setColorAt(1, TOP_FRONT)
+        p.setPen(QPen(QColor(0, 0, 0, 70), 1))
+        p.setBrush(face)
+        p.drawEllipse(top)
+
+    def _paint_knob(self, p, rect, u):
+        """A volume knob: no LED, so it ignores the frame and stays machined metal."""
         d = min(rect.width(), rect.height()) * 0.96
         c = rect.center()
         cr = QRectF(c.x() - d / 2, c.y() - d / 2, d, d)
-        base = QColor(t["cap"])
-        light = _mix(base, QColor(255, 255, 255), 0.22)
-        shadow = QColor(0, 0, 0, 90)
         p.setPen(Qt.NoPen)
-        p.setBrush(shadow)
-        p.drawEllipse(cr.translated(0, u * 0.03))
-        body = QRadialGradient(QPointF(c.x() - d * 0.18, c.y() - d * 0.22), d * 0.75)
-        body.setColorAt(0, light)
-        body.setColorAt(1, base)
-        p.setBrush(body)
-        p.setPen(QPen(theme.qcolor("fg", 0.7) if hover else QColor(t["cap_edge"]), 1))
+        p.setBrush(QColor(0, 0, 0, 110))
+        p.drawEllipse(cr.translated(0, u * 0.04))
+        rim = QLinearGradient(cr.topLeft(), cr.bottomRight())
+        rim.setColorAt(0, QColor("#5a5c62"))
+        rim.setColorAt(0.5, QColor("#2e2f33"))
+        rim.setColorAt(1, QColor("#45474c"))
+        p.setPen(QPen(CAP_EDGE, 1))
+        p.setBrush(rim)
         p.drawEllipse(cr)
-        # knurled grip around the rim
-        p.setPen(QPen(_mix(base, QColor(0, 0, 0), 0.35), max(1.0, u * 0.018)))
-        for i in range(28):
-            a = i * math.pi / 14
-            p.drawLine(QPointF(c.x() + math.cos(a) * d * 0.40, c.y() + math.sin(a) * d * 0.40),
-                       QPointF(c.x() + math.cos(a) * d * 0.48, c.y() + math.sin(a) * d * 0.48))
-        cap_top = QRadialGradient(QPointF(c.x() - d * 0.1, c.y() - d * 0.14), d * 0.45)
-        cap_top.setColorAt(0, _mix(light, QColor(255, 255, 255), 0.12))
-        cap_top.setColorAt(1, _mix(base, QColor(255, 255, 255), 0.06))
+        p.setPen(QPen(QColor(0, 0, 0, 70), max(1.0, u * 0.012)))
+        for i in range(40):
+            a = i * math.pi / 20
+            p.drawLine(QPointF(c.x() + math.cos(a) * d * 0.42, c.y() + math.sin(a) * d * 0.42),
+                       QPointF(c.x() + math.cos(a) * d * 0.49, c.y() + math.sin(a) * d * 0.49))
+        face = QRadialGradient(QPointF(c.x() - d * 0.12, c.y() - d * 0.16), d * 0.5)
+        face.setColorAt(0, QColor("#4a4c51"))
+        face.setColorAt(1, QColor("#2a2b2f"))
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1))
+        p.setBrush(face)
+        p.drawEllipse(c, d * 0.38, d * 0.38)
         p.setPen(Qt.NoPen)
-        p.setBrush(cap_top)
-        inner = d * 0.34
-        p.drawEllipse(c, inner, inner)
-        # position marker
-        p.setBrush(QColor(t["subtle"]))
-        p.drawEllipse(QPointF(c.x(), c.y() - inner * 0.62), d * 0.035, d * 0.035)
+        p.setBrush(QColor("#8a8c92"))
+        p.drawRoundedRect(QRectF(c.x() - d * 0.018, c.y() - d * 0.33, d * 0.036, d * 0.12), 1, 1)
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self.boardMoved.emit()
-        self.update()
+    # -- light ------------------------------------------------------------------
+    def _paint_plate_light(self, p, u, case):
+        """LED light on the plate, seen in the gaps between the caps. Each key's
+        light is a block in a tiny image (a few pixels per key) placed toward
+        the front of the key, where its LED sits; smooth upscaling turns the
+        blocks into soft light that blends between neighbours. Light bleed off
+        uses a finer image, so the light stays close to its own key."""
+        plate = self._plate_rect(u, case)
+        px = 3.0 if self.glow else 6.0            # pixels per key unit
+        w = int(math.ceil(plate.width() / u * px)) + 1
+        h = int(math.ceil(plate.height() / u * px)) + 1
+        img = QImage(w, h, QImage.Format_RGB32)
+        img.fill(Qt.black)
+        gp = QPainter(img)
+        for _name, cap, _rect, led, _lvl in self._lit_caps(u, case):
+            y0 = cap.y + cap.h * 0.3
+            gp.fillRect(QRectF((cap.x + PLATE - 0.04) * px, (y0 + PLATE) * px,
+                               (cap.w + 0.08) * px, (cap.y + cap.h - y0 + 0.08) * px), led)
+        gp.end()
+        soft = img.scaled(max(1, w // 2), max(1, h // 2), Qt.IgnoreAspectRatio, Qt.SmoothTransformation) \
+            if self.glow else img
+        clip = QPainterPath()
+        clip.addRoundedRect(plate, 0.08 * u, 0.08 * u)
+        p.save()
+        p.setClipPath(clip)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
+        p.drawImage(QRectF(plate.left(), plate.top(), w / px * u, h / px * u), soft)
+        p.restore()
+
+    def _paint_cap_light(self, p, u, case):
+        """Light from below catching each cap's front skirt."""
+        p.save()
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
+        p.setPen(Qt.NoPen)
+        for _name, cap, rect, led, lvl in self._lit_caps(u, case):
+            rad = 0.09 * u
+            if cap.shape == "circle":
+                continue
+            band_top = self._top_rect(rect, u).bottom() - u * 0.04
+            band = QRectF(rect.left(), band_top, rect.width(), rect.bottom() - band_top)
+            g = QLinearGradient(QPointF(0, band.top()), QPointF(0, band.bottom()))
+            col = QColor(led)
+            col.setAlphaF(0.0)
+            g.setColorAt(0, col)
+            col.setAlphaF(0.55)
+            g.setColorAt(1, col)
+            p.setBrush(g)
+            p.drawRoundedRect(band, rad, rad)
+        p.restore()
+
+    def _paint_legends(self, p, u, case):
+        if not self.show_legends:
+            return
+        font = QFont(theme.FONT_FAMILY)
+        font.setWeight(QFont.Medium)
+        for name, cap in self.caps.items():
+            if not cap.lit or cap.shape == "knob":
+                continue
+            text = legends.legend(name, cap.legend)
+            if not text:
+                continue
+            rect = self._cap_rect(cap, u, case)
+            top = self._top_rect(rect, u)
+            if name == self.pressed:
+                top = top.translated(0, u * 0.015)
+            size = u * (0.2 if len(text) <= 2 else 0.14)
+            font.setPixelSize(max(7, int(size)))
+            p.setFont(font)
+            text = QFontMetricsF(font).elidedText(text, Qt.ElideRight, top.width() - 4)
+            r, g, b = self.colors.get(name, (0, 0, 0))
+            lvl = max(r, g, b) / 255.0
+            if lvl < 0.04:
+                col = LEGEND_OFF
+            else:
+                col = _mix(QColor(r, g, b), WHITE, 0.45)
+                col = _mix(LEGEND_OFF, col, min(1.0, lvl * 1.6))
+            p.setPen(col)
+            p.drawText(top, Qt.AlignCenter, text)
+
+    def _paint_states(self, p, u, case):
+        if self.pressed in self.caps:
+            rect = self._cap_rect(self.caps[self.pressed], u, case)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 70))
+            p.drawRoundedRect(rect, 0.09 * u, 0.09 * u)
+        if self.hover in self.caps and self.hover != self.pressed:
+            rect = self._cap_rect(self.caps[self.hover], u, case)
+            p.setPen(QPen(QColor(255, 255, 255, 120), 1))
+            p.setBrush(Qt.NoBrush)
+            if self.caps[self.hover].shape in ("knob", "circle") or not self.caps[self.hover].lit:
+                d = min(rect.width(), rect.height())
+                p.drawEllipse(rect.center(), d / 2, d / 2)
+            else:
+                p.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), 0.09 * u + 1, 0.09 * u + 1)
