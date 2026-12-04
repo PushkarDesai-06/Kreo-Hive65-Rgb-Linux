@@ -976,6 +976,12 @@ class LiveToggle(QAbstractButton):
         f.setWeight(f.Weight.DemiBold)
         return f
 
+    def set_text(self, text):
+        if text != self._text:
+            self._text = text
+            self.updateGeometry()
+            self.update()
+
     def _set_pos(self, v):
         self._pos = v
         self.update()

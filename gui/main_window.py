@@ -101,8 +101,8 @@ class MainWindow(QMainWindow):
         self._kb_icon = kb
         lay.addWidget(kb)
         self.profile_box = QComboBox()
-        self.profile_box.setMinimumWidth(170)
-        self.profile_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.profile_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.profile_box.setMinimumContentsLength(20)
         self.profile_box.setCursor(Qt.PointingHandCursor)
         set_tip(self.profile_box, "Keyboard model",
                 "Which keyboard layout to preview and drive. Boards that share a USB id "
@@ -129,7 +129,20 @@ class MainWindow(QMainWindow):
         self.more_btn.setFixedSize(36, 36)
         self.more_btn.clicked.connect(self._more_menu)
         lay.addWidget(self.more_btn)
+        self._compact = None
+        h.resizeEvent = lambda e: self._fit_header(e.size().width())
         return h
+
+    def _fit_header(self, width):
+        """Narrow windows: shorter labels so the header never overlaps."""
+        compact = width < 1080
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.live_switch.set_text("Live" if compact else "Live on keyboard")
+        self.run_btn.setText("" if compact else "Run in background")
+        self.profile_box.setMinimumContentsLength(13 if compact else 20)
+        self.command_btn.setMinimumWidth(150 if compact else 220)
 
     def _build_content(self):
         w = QWidget()
