@@ -44,6 +44,7 @@ class KeyboardView(QWidget):
         self.show_legends = True
         self.glow = True
         self.ripples = []   # (key name, start time)
+        self._sweep = None  # (start time, duration) of a shine passing over the board
         self._ripple_timer = QTimer(self, interval=16, timeout=self._tick_ripples)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
@@ -64,10 +65,17 @@ class KeyboardView(QWidget):
             self.ripples.append((name, time.monotonic()))
             self._ripple_timer.start()
 
+    def sweep(self, seconds=0.9):
+        """A band of light glides across the board, e.g. when the effect changes."""
+        self._sweep = (time.monotonic(), seconds)
+        self._ripple_timer.start()
+
     def _tick_ripples(self):
         now = time.monotonic()
         self.ripples = [r for r in self.ripples if now - r[1] < RIPPLE_SEC]
-        if not self.ripples:
+        if self._sweep and now - self._sweep[0] > self._sweep[1]:
+            self._sweep = None
+        if not self.ripples and not self._sweep:
             self._ripple_timer.stop()
         self.update()
 
@@ -333,6 +341,30 @@ class KeyboardView(QWidget):
                 p.drawText(inner, Qt.AlignCenter, text)
 
         self._paint_ripples(p, u, case)
+        self._paint_sweep(p, u, case)
+
+    def _paint_sweep(self, p, u, case):
+        if not self._sweep:
+            return
+        t0, dur = self._sweep
+        k = min(1.0, (time.monotonic() - t0) / dur)
+        ease = 1 - (1 - k) ** 2
+        band = u * 2.6
+        x = case.left() - band + (case.width() + 2 * band) * ease
+        g = QLinearGradient(x - band, case.top(), x + band, case.bottom())
+        c = theme.qcolor("accent")
+        strength = 0.42 * math.sin(math.pi * k)
+        for pos, a in ((0.0, 0.0), (0.42, 0.35), (0.5, 1.0), (0.58, 0.35), (1.0, 0.0)):
+            c.setAlphaF(a * strength)
+            g.setColorAt(pos, c)
+        p.save()
+        dark = theme.ThemeManager.get().theme.dark
+        p.setCompositionMode(QPainter.CompositionMode_Plus if dark
+                             else QPainter.CompositionMode_SourceOver)
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawRoundedRect(case, 0.36 * u, 0.36 * u)
+        p.restore()
 
     def _paint_ripples(self, p, u, case):
         if not self.ripples:

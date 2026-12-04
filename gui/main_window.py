@@ -273,6 +273,7 @@ class MainWindow(QMainWindow):
         self.mode_icon.set_icon(mode.icon)
         self.panel.set_mode(mode, values)
         if changed and self.isVisible():
+            self.keyboard.sweep(0.8)
             fade_in(self.stage.title_block, 320, rise=10)
             fade_in(self.panel_holder, 300, rise=14, delay=40)
         self.sidebar.select("preset:" + preset_id if preset_id else mode.id)
@@ -658,6 +659,9 @@ class MainWindow(QMainWindow):
     def showEvent(self, e):
         super().showEvent(e)
         self.studio.set_window_visible(True)
+        if not getattr(self, "_greeted", False):
+            self._greeted = True
+            QTimer.singleShot(250, lambda: self.keyboard.sweep(1.2))
         item = self.sidebar.items.get(self.studio.mode.id)
         if item is not None and not self.sidebar.search.text():
             item.setFocus(Qt.OtherFocusReason)  # not the search box

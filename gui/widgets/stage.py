@@ -10,7 +10,7 @@ graph of its brightness over the last few seconds."""
 import collections
 import time
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
@@ -182,6 +182,9 @@ class Stage(QWidget):
         self._ambient = None
         self._last_stats = 0.0
         self._ticks = 0
+        self._colors = None
+        self._sampler = QTimer(self, interval=int(1000 / STATS_HZ), timeout=self._sample)
+        self._sampler.start()
         self.ambient_on = True
 
         lay = QVBoxLayout(self)
@@ -276,11 +279,17 @@ class Stage(QWidget):
 
     # -- frames ----------------------------------------------------------------
     def set_frame(self, colors):
+        """Show a new frame. The light, palette and graph sample it on their own
+        clock, so a still effect that sends one frame still settles fully."""
         self.keyboard.set_frame(colors)
-        now = time.monotonic()
-        if now - self._last_stats < 1.0 / STATS_HZ or colors is None:
+        if colors is not None:
+            self._colors = colors
+
+    def _sample(self):
+        colors = self._colors
+        if colors is None or not self.isVisible():
             return
-        self._last_stats = now
+        now = time.monotonic()
         self._update_field()
         lit = [c for c in colors if max(c) > 8] or [(0, 0, 0)]
         n = float(len(colors) or 1)
@@ -289,7 +298,8 @@ class Stage(QWidget):
         peak = max(avg) or 1.0
         boost = 255.0 / peak if peak > 0 else 1.0
         self.activity.push(level, QColor(*(int(min(255, v * boost)) for v in avg)))
-        if int(now * 4) != int((now - 1.0 / STATS_HZ) * 4):
+        if now - self._last_stats > 0.25:
+            self._last_stats = now
             self.palette.set_colors(dominant_colors(colors))
 
     def _update_field(self):
