@@ -31,7 +31,8 @@ def main(argv=None):
 
     settings = Settings()
     th = settings["theme"]
-    theme.ThemeManager.get().apply(th.get("base", "#09090b"), th.get("accent", "#f0ec57"))
+    theme.ThemeManager.get().apply(th.get("base", theme.DEFAULT_PRESET[2]),
+                                   th.get("accent", theme.DEFAULT_PRESET[3]))
     app.setFont(theme.app_font(13))
     app.installEventFilter(TooltipFilter(app))
 

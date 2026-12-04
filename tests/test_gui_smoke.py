@@ -213,14 +213,14 @@ class TestStudio(unittest.TestCase):
         self.pump(0.1)
         self.assertFalse(self.win.stage.snapshot().isNull())
 
-    def test_now_playing_follows_live(self):
+    def test_status_bar_follows_live(self):
         self.studio.select_mode("solid")
         self.assertTrue(self.studio.set_send(True))
-        self.assertTrue(self.win.sidebar.now_playing.isVisible())
-        self.assertEqual(self.win.sidebar.now_playing.name.text(), "Solid Color")
-        self.win.sidebar.now_playing.action.click()
+        self.assertTrue(self.win.owner.isVisible())
+        self.assertEqual(self.win.owner.text(), "Live: Solid Color")
+        self.win.stop_btn.click()
         self.assertFalse(self.studio.send)
-        self.assertFalse(self.win.sidebar.now_playing.isVisible())
+        self.assertFalse(self.win.owner.isVisible())
 
     def test_profile_switch(self):
         self.studio.set_profile("aulaf75")

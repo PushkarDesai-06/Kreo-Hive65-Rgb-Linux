@@ -1,27 +1,22 @@
 """The on-screen keyboard: realistic keycaps (from the profile's visual layout,
 or the plain col/row grid when a profile has none) lit with the live frame.
 
-Each key gets an additive underglow in its LED color, a tinted keycap and a
-shine-through legend, so the preview reads like the real board in a dark room.
-The board sits on a glossy desk that reflects it. Hovered keys lift, pressed
-keys sink and send a ring of light outward. Clicking a key sends a
-press/release, which drives the typing effects."""
+Each key gets a tinted keycap, a shine-through legend and optionally a soft
+additive light bleed in its LED color, so neighbouring keys blend the way the
+real board does. Clicking a key sends a press/release, which drives the
+typing effects."""
 import math
-import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,
-                           QPen, QPixmap, QRadialGradient)
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from gui import legends, theme
 from gui.widgets.tooltip import tip
 from kbd_profiles import KeyCap
 
-PAD = 0.42       # case padding around the keys, in key units
+PAD = 0.38       # case padding around the keys, in key units
 GAP = 0.075      # gap between neighbouring keycaps, in key units
-REFLECT = 0.95   # desk reflection below the case, in key units
-RIPPLE_SEC = 0.7
 
 
 def _mix(a, b, t):
@@ -44,9 +39,6 @@ class KeyboardView(QWidget):
         self.pressed = None
         self.show_legends = True
         self.glow = True
-        self.ripples = []   # (key name, start time)
-        self._sweep = None  # (start time, duration) of a shine passing over the board
-        self._ripple_timer = QTimer(self, interval=16, timeout=self._tick_ripples)
         self.setMouseTracking(True)
         self.setMinimumHeight(200)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -59,35 +51,7 @@ class KeyboardView(QWidget):
 
     def set_glow(self, on):
         self.glow = on
-        self.boardMoved.emit()
         self.update()
-
-    def ripple(self, name):
-        if name in self.caps and self.caps[name].lit:
-            self.ripples.append((name, time.monotonic()))
-            self._ripple_timer.start()
-
-    def sweep(self, seconds=0.9):
-        """A band of light glides across the board, e.g. when the effect changes."""
-        self._sweep = (time.monotonic(), seconds)
-        self._ripple_timer.start()
-
-    def _tick_ripples(self):
-        now = time.monotonic()
-        self.ripples = [r for r in self.ripples if now - r[1] < RIPPLE_SEC]
-        if self._sweep and now - self._sweep[0] > self._sweep[1]:
-            self._sweep = None
-        if not self.ripples and not self._sweep:
-            self._ripple_timer.stop()
-        self.update()
-
-    def glow_points(self):
-        """(center, (r, g, b)) of every lit key, for the stage's ambient light."""
-        if not self.caps:
-            return []
-        u, case = self._metrics()
-        return [(self._cap_rect(cap, u, case).center(), self.colors.get(n, (0, 0, 0)))
-                for n, cap in self.caps.items() if cap.lit]
 
     def board_rect(self):
         if not self.caps:
@@ -120,12 +84,11 @@ class KeyboardView(QWidget):
         caps = self.caps.values()
         tw = max(c.x + c.w for c in caps) + 2 * PAD
         th = max(c.y + c.h for c in caps) + 2 * PAD
-        extra = REFLECT if self.glow else 0.0
-        avail = QRectF(self.rect()).adjusted(12, 12, -12, -12)
-        u = min(avail.width() / tw, avail.height() / (th + extra), 72.0)
+        avail = QRectF(self.rect()).adjusted(24, 24, -24, -24)
+        u = min(avail.width() / tw, avail.height() / th, 64.0)
         w, h = tw * u, th * u
-        ox = avail.left() + (avail.width() - w) / 2
-        oy = avail.top() + (avail.height() - h - extra * u) / 2
+        ox = round(avail.left() + (avail.width() - w) / 2)
+        oy = round(avail.top() + (avail.height() - h) / 2)
         return u, QRectF(ox, oy, w, h)
 
     def _cap_rect(self, cap, u, case):
@@ -172,7 +135,6 @@ class KeyboardView(QWidget):
         name = self.key_at(e.position())
         if name and self.caps[name].lit:
             self.pressed = name
-            self.ripple(name)
             self.keyPressed.emit(name, True)
             self.update()
 
@@ -187,65 +149,17 @@ class KeyboardView(QWidget):
         if not self.caps:
             return
         u, case = self._metrics()
-        margin = u * 0.7
-        area = case.adjusted(-margin, -margin, margin, margin)
-        dpr = self.devicePixelRatioF()
-        pm = QPixmap(max(1, int(area.width() * dpr)), max(1, int(area.height() * dpr)))
-        pm.setDevicePixelRatio(dpr)
-        pm.fill(Qt.transparent)
-        bp = QPainter(pm)
-        bp.setRenderHint(QPainter.Antialiasing)
-        bp.translate(-area.topLeft())
-        self._paint_board(bp, u, case)
-        bp.end()
-
         p = QPainter(self)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        if self.glow:
-            self._paint_reflection(p, pm, area, case, u, dpr)
-        p.drawPixmap(area.topLeft(), pm)
-
-    def _paint_reflection(self, p, pm, area, case, u, dpr):
-        """The bottom of the board mirrored onto a glossy desk, fading out."""
-        depth = u * REFLECT
-        src_h = min(area.height(), (area.bottom() - case.bottom()) + depth * 1.6)
-        src = pm.copy(0, int((area.height() - src_h) * dpr), pm.width(), int(src_h * dpr))
-        img = src.toImage().mirrored(False, True).convertToFormat(QImage.Format_ARGB32_Premultiplied)
-        mp = QPainter(img)
-        mp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-        fade = QLinearGradient(0, 0, 0, img.height())
-        dark = theme.ThemeManager.get().theme.dark
-        fade.setColorAt(0.0, QColor(0, 0, 0, 95 if dark else 60))
-        fade.setColorAt(0.55, QColor(0, 0, 0, 18))
-        fade.setColorAt(1.0, QColor(0, 0, 0, 0))
-        mp.fillRect(img.rect(), fade)
-        mp.end()
-        top = case.bottom() + u * 0.06
-        target = QRectF(area.left(), top - (area.bottom() - case.bottom()) * 0.62,
-                        area.width(), src_h * 0.62)
-        p.save()
-        p.setClipRect(QRectF(area.left(), top, area.width(), depth + u * 0.4))
-        p.drawImage(target, img)
-        p.restore()
+        p.setRenderHint(QPainter.Antialiasing)
+        self._paint_board(p, u, case)
 
     def _paint_board(self, p, u, case):
         t = theme.tokens()
         dark = theme.ThemeManager.get().theme.dark
 
-        # soft drop shadow under the case
-        for i in range(6, 0, -1):
-            sh = QColor(0, 0, 0, 10 if dark else 6)
-            p.setPen(Qt.NoPen)
-            p.setBrush(sh)
-            p.drawRoundedRect(case.adjusted(-i, -i + 4, i, i + 4), 0.36 * u + i, 0.36 * u + i)
-
-        grad = QLinearGradient(case.topLeft(), case.bottomLeft())
-        grad.setColorAt(0, QColor(t["case_edge"]))
-        grad.setColorAt(0.04, QColor(t["case"]))
-        grad.setColorAt(1, _mix(QColor(t["case"]), QColor(t["bg"]), 0.35))
-        p.setBrush(grad)
+        p.setBrush(QColor(t["case"]))
         p.setPen(QPen(QColor(t["case_edge"]), 1))
-        p.drawRoundedRect(case, 0.36 * u, 0.36 * u)
+        p.drawRoundedRect(case.adjusted(0.5, 0.5, -0.5, -0.5), 0.22 * u, 0.22 * u)
 
         if self.glow:
             self._paint_underglow(p, u, case, dark)
@@ -263,13 +177,8 @@ class KeyboardView(QWidget):
             rect = self._cap_rect(cap, u, case)
             down = name == self.pressed
             if down:
-                rect = rect.translated(0, u * 0.035)
-            elif name == self.hover and cap.lit:
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(0, 0, 0, 90 if dark else 40))
-                p.drawRoundedRect(rect.translated(0, u * 0.03), 0.13 * u, 0.13 * u)
-                rect = rect.translated(0, -u * 0.04)
-            rad = 0.13 * u
+                rect = rect.adjusted(u * 0.02, u * 0.02, -u * 0.02, -u * 0.02)
+            rad = 0.1 * u
             if cap.shape == "knob" or not cap.lit:
                 self._paint_knob(p, rect, u, name == self.hover)
                 continue
@@ -295,18 +204,15 @@ class KeyboardView(QWidget):
             p.setPen(QPen(_mix(edge, led, 0.35 * lvl), 1))
             p.setBrush(skirt)
             p.drawRoundedRect(rect, rad, rad)
-            inner = rect.adjusted(u * 0.1, u * 0.05, -u * 0.1, -u * 0.16)
-            tg = QLinearGradient(inner.topLeft(), inner.bottomLeft())
-            tg.setColorAt(0, _mix(top, white, 0.06 if dark else 0.25))
-            tg.setColorAt(1, top)
+            inner = rect.adjusted(u * 0.09, u * 0.05, -u * 0.09, -u * 0.14)
             p.setPen(Qt.NoPen)
-            p.setBrush(tg)
-            p.drawRoundedRect(inner, rad * 0.85, rad * 0.85)
+            p.setBrush(top)
+            p.drawRoundedRect(inner, rad * 0.8, rad * 0.8)
 
             if name == self.hover:
-                p.setPen(QPen(theme.qcolor("accent", 0.9), 1.6))
+                p.setPen(QPen(theme.qcolor("fg", 0.7), 1))
                 p.setBrush(Qt.NoBrush)
-                p.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), rad + 1, rad + 1)
+                p.drawRoundedRect(rect.adjusted(-1.5, -1.5, 1.5, 1.5), rad + 1, rad + 1)
 
             text = legends.legend(name, cap.legend) if self.show_legends else None
             if text:
@@ -323,8 +229,6 @@ class KeyboardView(QWidget):
                 p.setPen(lc)
                 p.drawText(inner, Qt.AlignCenter, text)
 
-        self._paint_ripples(p, u, case)
-        self._paint_sweep(p, u, case)
 
     def _paint_underglow(self, p, u, case, dark):
         """Additive light under every key, so neighbouring LEDs blend like light
@@ -362,51 +266,6 @@ class KeyboardView(QWidget):
                     layer)
         p.restore()
 
-    def _paint_sweep(self, p, u, case):
-        if not self._sweep:
-            return
-        t0, dur = self._sweep
-        k = min(1.0, (time.monotonic() - t0) / dur)
-        ease = 1 - (1 - k) ** 2
-        band = u * 2.6
-        x = case.left() - band + (case.width() + 2 * band) * ease
-        g = QLinearGradient(x - band, case.top(), x + band, case.bottom())
-        c = theme.qcolor("accent")
-        strength = 0.42 * math.sin(math.pi * k)
-        for pos, a in ((0.0, 0.0), (0.42, 0.35), (0.5, 1.0), (0.58, 0.35), (1.0, 0.0)):
-            c.setAlphaF(a * strength)
-            g.setColorAt(pos, c)
-        p.save()
-        dark = theme.ThemeManager.get().theme.dark
-        p.setCompositionMode(QPainter.CompositionMode_Plus if dark
-                             else QPainter.CompositionMode_SourceOver)
-        p.setPen(Qt.NoPen)
-        p.setBrush(g)
-        p.drawRoundedRect(case, 0.36 * u, 0.36 * u)
-        p.restore()
-
-    def _paint_ripples(self, p, u, case):
-        if not self.ripples:
-            return
-        now = time.monotonic()
-        p.save()
-        p.setClipRect(case.adjusted(-u, -u, u, u))
-        p.setCompositionMode(QPainter.CompositionMode_Plus
-                             if theme.ThemeManager.get().theme.dark
-                             else QPainter.CompositionMode_SourceOver)
-        p.setBrush(Qt.NoBrush)
-        for name, t0 in self.ripples:
-            k = min(1.0, (now - t0) / RIPPLE_SEC)
-            ease = 1 - (1 - k) ** 3
-            c = self._cap_rect(self.caps[name], u, case).center()
-            r, g, b = self.colors.get(name, (0, 0, 0))
-            col = QColor(r, g, b) if max(r, g, b) > 40 else theme.qcolor("accent")
-            col.setAlphaF(0.75 * (1 - k))
-            p.setPen(QPen(col, max(1.5, u * 0.07 * (1 - k) + 1)))
-            rad = u * (0.35 + 2.4 * ease)
-            p.drawEllipse(c, rad, rad * 0.92)
-        p.restore()
-
     def _paint_knob(self, p, rect, u, hover):
         """A volume knob: no LED, so it ignores the frame and stays brushed metal."""
         t = theme.tokens()
@@ -423,8 +282,7 @@ class KeyboardView(QWidget):
         body.setColorAt(0, light)
         body.setColorAt(1, base)
         p.setBrush(body)
-        p.setPen(QPen(theme.qcolor("accent", 0.9) if hover else QColor(t["cap_edge"]),
-                      1.6 if hover else 1))
+        p.setPen(QPen(theme.qcolor("fg", 0.7) if hover else QColor(t["cap_edge"]), 1))
         p.drawEllipse(cr)
         # knurled grip around the rim
         p.setPen(QPen(_mix(base, QColor(0, 0, 0), 0.35), max(1.0, u * 0.018)))

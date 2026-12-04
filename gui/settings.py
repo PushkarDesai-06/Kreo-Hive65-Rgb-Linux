@@ -7,11 +7,12 @@ import uuid
 
 from PySide6.QtCore import QObject, QTimer
 
-VERSION = 1
+VERSION = 2
+OLD_DEFAULT_THEME = {"preset": "midnight-lemon", "base": "#09090b", "accent": "#f0ec57"}
 
 DEFAULTS = {
     "version": VERSION,
-    "theme": {"preset": "midnight-lemon", "base": "#09090b", "accent": "#f0ec57"},
+    "theme": {"preset": "graphite", "base": "#141517", "accent": "#4c8bf5"},
     "last_mode": None,
     "params": {},              # mode id -> user values
     "last_applied": None,      # {"mode", "values", "profile"}: what login resumes
@@ -55,12 +56,20 @@ class Settings(QObject):
                     if k in loaded and type(loaded[k]) is type(DEFAULTS[k]) or (
                             k in loaded and DEFAULTS[k] is None):
                         self.data[k] = loaded[k]
+                self._migrate(loaded.get("version", 1))
         except (OSError, ValueError):
             pass
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(400)
         self._timer.timeout.connect(self.flush)
+
+    def _migrate(self, version):
+        """Version 2 changed the default theme; people who never picked one
+        move to the new default."""
+        if version < 2 and self.data["theme"] == OLD_DEFAULT_THEME:
+            self.data["theme"] = copy.deepcopy(DEFAULTS["theme"])
+        self.data["version"] = VERSION
 
     def __getitem__(self, key):
         return self.data[key]

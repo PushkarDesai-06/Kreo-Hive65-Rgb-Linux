@@ -7,38 +7,39 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from gui import autostart, catalog, icons, theme
 
 
-ICON_KEYS = ((255, 80, 80), (255, 170, 60), (240, 236, 87), (60, 210, 140), (70, 150, 255),
-             (170, 100, 255))
+ICON_KEYS = ((236, 88, 88), (236, 160, 72), (228, 214, 92), (86, 196, 140), (84, 150, 236),
+             (156, 112, 232))
+ICON_TILE, ICON_EDGE = QColor("#1d1e21"), QColor("#34363b")
+
+
+def mark(size):
+    """The app mark at one size: a graphite tile holding a six-key board lit
+    in a soft spectrum. It does not follow the theme, like any app icon."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(ICON_EDGE if size >= 24 else Qt.NoPen)
+    p.setBrush(ICON_TILE)
+    p.drawRoundedRect(QRectF(0.5, 0.5, size - 1, size - 1), size * 0.22, size * 0.22)
+    pad_x, pad_y = size * 0.17, size * 0.28
+    gap = max(1.0, size * 0.055)
+    kw = (size - 2 * pad_x - 2 * gap) / 3
+    kh = (size - 2 * pad_y - gap) / 2
+    p.setPen(Qt.NoPen)
+    for i, rgb in enumerate(ICON_KEYS):
+        col, row = i % 3, i // 3
+        p.setBrush(QColor(*rgb))
+        p.drawRoundedRect(QRectF(pad_x + col * (kw + gap), pad_y + row * (kh + gap), kw, kh),
+                          size * 0.035, size * 0.035)
+    p.end()
+    return pm
 
 
 def app_icon():
-    """The app mark: an accent tile holding a tiny six-key keyboard in rainbow
-    colors, like the sidebar logo at rest."""
-    t = theme.tokens()
     ic = QIcon()
     for size in (16, 22, 24, 32, 48, 64, 128, 256):
-        pm = QPixmap(size, size)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(theme.qcolor("accent"))
-        p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.26, size * 0.26)
-        pad_x, pad_y = size * 0.18, size * 0.27
-        gap = max(1.0, size * 0.06)
-        kw = (size - 2 * pad_x - 2 * gap) / 3
-        kh = (size - 2 * pad_y - gap) / 2
-        dark = QColor(t["accent_fg"])
-        for i, rgb in enumerate(ICON_KEYS):
-            col, row = i % 3, i // 3
-            r = QRectF(pad_x + col * (kw + gap), pad_y + row * (kh + gap), kw, kh)
-            p.setBrush(dark)
-            p.drawRoundedRect(r, size * 0.05, size * 0.05)
-            p.setBrush(QColor(*rgb))
-            p.drawRoundedRect(r.adjusted(size * 0.02, size * 0.02, -size * 0.02, -size * 0.02),
-                              size * 0.04, size * 0.04)
-        p.end()
-        ic.addPixmap(pm)
+        ic.addPixmap(mark(size))
     return ic
 
 
@@ -51,7 +52,6 @@ class Tray(QSystemTrayIcon):
         self.setContextMenu(self.menu)
         self.menu.aboutToShow.connect(self._build)
         self.activated.connect(self._activated)
-        theme.ThemeManager.get().changed.connect(lambda: self.setIcon(app_icon()))
         self._build()
 
     def _activated(self, reason):

@@ -1,19 +1,19 @@
-"""Command palette and shortcuts sheet: overlays that dim the window and float
-a panel near the top.
+"""Command palette and shortcuts sheet: overlays that dim the window slightly
+and float a panel near the top.
 
 The palette searches every effect, preset, action, theme and keyboard model
 with a forgiving fuzzy match (letters in order, bonus for word starts and
 runs), so "eqb" finds Equalizer Bars and "bg" finds Run in background."""
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QEasingCurve, QEvent, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from gui import icons, theme
 from gui.widgets.controls import label, qc, tok
 
-ROW_H, HEAD_H, MAX_ROWS = 44, 30, 9
+ROW_H, HEAD_H, MAX_ROWS = 30, 26, 12
 
 
 @dataclass
@@ -68,12 +68,12 @@ class Overlay(QWidget):
 
     closed = Signal()
 
-    def __init__(self, parent, width=640):
+    def __init__(self, parent, width=580):
         super().__init__(parent)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.panel_width = width
         self._k = 0.0
-        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=200,
+        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=90,
                                        easingCurve=QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._step)
         self.panel = QWidget(self)
@@ -96,7 +96,7 @@ class Overlay(QWidget):
         self.panel.adjustSize()
         w = min(self.panel_width, self.width() - 40)
         h = self.panel.sizeHint().height()
-        top = int(min(110, self.height() * 0.12) - 12 * (1 - self._k))
+        top = int(min(96, self.height() * 0.1))
         self.panel.setGeometry((self.width() - w) // 2, top, w, h)
 
     def eventFilter(self, obj, ev):
@@ -123,25 +123,17 @@ class Overlay(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         c = QColor(tok("bg"))
-        c.setAlphaF(0.62 * self._k)
+        c.setAlphaF(0.45 * self._k)
         p.fillRect(self.rect(), c)
 
     def _paint_panel(self, _ev):
         p = QPainter(self.panel)
         p.setRenderHint(QPainter.Antialiasing)
         p.setOpacity(self._k)
-        r = QRectF(self.panel.rect()).adjusted(8, 8, -8, -8)
-        for i in range(8, 0, -2):
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(0, 0, 0, 10))
-            p.drawRoundedRect(r.adjusted(-i, -i + 4, i, i + 4), 16 + i, 16 + i)
-        path = QPainterPath()
-        path.addRoundedRect(r, 16, 16)
+        r = QRectF(self.panel.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(QPen(qc("border_strong"), 1))
         p.setBrush(qc("surface"))
-        p.drawPath(path)
-        p.setPen(QPen(qc("accent", 0.5), 1))
-        p.drawLine(QPointF(r.left() + 40, r.top() + 0.5), QPointF(r.right() - 40, r.top() + 0.5))
+        p.drawRoundedRect(r, 8, 8)
 
 
 class ResultList(QWidget):
@@ -174,7 +166,7 @@ class ResultList(QWidget):
 
     def sizeHint(self):
         hs = self._heights()
-        return QSize(560, min(sum(hs), ROW_H * MAX_ROWS) if hs else ROW_H * 2)
+        return QSize(540, min(sum(hs), ROW_H * MAX_ROWS) if hs else ROW_H * 2)
 
     def _tops(self):
         y, out = 0, []
@@ -248,104 +240,80 @@ class ResultList(QWidget):
                 hf = QFont(base)
                 hf.setPixelSize(11)
                 hf.setWeight(hf.Weight.DemiBold)
-                hf.setLetterSpacing(hf.SpacingType.AbsoluteSpacing, 0.8)
                 p.setFont(hf)
                 p.setPen(qc("subtle"))
-                p.drawText(r.adjusted(14, 6, 0, 0), Qt.AlignVCenter, item.upper())
+                p.drawText(r.adjusted(12, 4, 0, 0), Qt.AlignVCenter, item)
                 continue
             sel = i == self.current
             if sel:
                 p.setPen(Qt.NoPen)
-                p.setBrush(qc("surface3"))
-                p.drawRoundedRect(r.adjusted(4, 2, -4, -2), 10, 10)
-                p.setBrush(qc("accent"))
-                p.drawRoundedRect(QRectF(r.left() + 4, r.top() + 12, 3, r.height() - 24), 1.5, 1.5)
-            tile = QRectF(r.left() + 16, r.center().y() - 14, 28, 28)
+                p.setBrush(qc("accent_soft"))
+                p.drawRoundedRect(r.adjusted(4, 1, -4, -1), 4, 4)
+            icon_c = QRectF(r.left() + 12, r.center().y() - 8, 16, 16)
             if item.swatch:
                 b, a = item.swatch
                 p.setPen(QPen(qc("border_strong"), 1))
                 p.setBrush(QColor(b))
-                p.drawRoundedRect(tile, 8, 8)
+                p.drawRoundedRect(icon_c.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(a))
-                p.drawEllipse(tile.center(), 6, 6)
+                p.drawRect(icon_c.adjusted(5, 5, -5, -5))
             else:
-                p.setPen(QPen(qc("accent", 0.35) if sel else qc("border"), 1))
-                p.setBrush(qc("accent", 0.14) if sel else qc("surface2"))
-                p.drawRoundedRect(tile, 8, 8)
-                p.drawPixmap(int(tile.center().x() - 8), int(tile.center().y() - 8),
-                             icons.pixmap(item.icon, t["accent"] if sel else t["muted"], 16))
-            right = r.right() - 16
+                p.drawPixmap(int(icon_c.left()), int(icon_c.top()),
+                             icons.pixmap(item.icon, t["fg"] if sel else t["muted"], 16))
+            right = r.right() - 14
             if item.shortcut:
                 mono = theme.mono_font(11)
                 p.setFont(mono)
-                fm = QFontMetrics(mono)
-                for part in reversed(item.shortcut.split("+")):
-                    w = fm.horizontalAdvance(part) + 12
-                    chip = QRectF(right - w, r.center().y() - 10, w, 20)
-                    p.setPen(QPen(qc("border_strong"), 1))
-                    p.setBrush(qc("surface2"))
-                    p.drawRoundedRect(chip, 5, 5)
-                    p.setPen(qc("muted"))
-                    p.drawText(chip, Qt.AlignCenter, part)
-                    right -= w + 4
-                right -= 8
+                w = QFontMetrics(mono).horizontalAdvance(item.shortcut)
+                p.setPen(qc("subtle"))
+                p.drawText(QRectF(right - w, r.top(), w, r.height()), Qt.AlignVCenter, item.shortcut)
+                right -= w + 14
             f = QFont(base)
             f.setPixelSize(13)
-            f.setWeight(f.Weight.DemiBold if sel else f.Weight.Medium)
             p.setFont(f)
             p.setPen(qc("fg"))
-            text_x = tile.right() + 12
+            text_x = icon_c.right() + 10
             title_w = QFontMetrics(f).horizontalAdvance(item.title)
             avail = right - text_x
             p.drawText(QRectF(text_x, r.top(), avail, r.height()), Qt.AlignVCenter,
                        QFontMetrics(f).elidedText(item.title, Qt.ElideRight, int(avail)))
             if item.subtitle and title_w + 40 < avail:
                 f.setPixelSize(12)
-                f.setWeight(f.Weight.Normal)
                 p.setFont(f)
                 p.setPen(qc("subtle"))
-                sx = text_x + title_w + 10
-                p.drawText(QRectF(sx, r.top(), avail - title_w - 10, r.height()), Qt.AlignVCenter,
+                sx = text_x + title_w + 8
+                p.drawText(QRectF(sx, r.top(), avail - title_w - 8, r.height()), Qt.AlignVCenter,
                            QFontMetrics(f).elidedText(item.subtitle, Qt.ElideRight,
-                                                      int(avail - title_w - 10)))
+                                                      int(avail - title_w - 8)))
 
 
 class CommandPalette(Overlay):
-    def __init__(self, parent, commands, placeholder="Search effects, presets and actions…"):
+    def __init__(self, parent, commands, placeholder="Search effects, presets and actions"):
         super().__init__(parent)
         self.commands = commands
         lay = QVBoxLayout(self.panel)
-        lay.setContentsMargins(20, 18, 20, 16)
-        lay.setSpacing(10)
+        lay.setContentsMargins(0, 0, 0, 6)
+        lay.setSpacing(0)
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setContentsMargins(14, 0, 14, 0)
+        row.setSpacing(8)
         ic = label("")
-        ic.setPixmap(icons.pixmap("search", tok("accent"), 18))
+        ic.setPixmap(icons.pixmap("search", tok("subtle"), 16))
         row.addWidget(ic)
         self.input = QLineEdit()
         self.input.setPlaceholderText(placeholder)
-        self.input.setStyleSheet("QLineEdit { border: none; background: transparent; font-size: 16px;"
-                                 " min-height: 34px; padding: 0; }")
+        self.input.setStyleSheet("QLineEdit { border: none; background: transparent; font-size: 14px;"
+                                 " min-height: 42px; padding: 0; }")
         row.addWidget(self.input, 1)
-        row.addWidget(label("esc", "kbd"), 0, Qt.AlignVCenter)
         lay.addLayout(row)
         sep = QWidget()
         sep.setFixedHeight(1)
         sep.setStyleSheet(f"background: {tok('border')};")
         lay.addWidget(sep)
+        lay.addSpacing(4)
         self.list = ResultList()
         lay.addWidget(self.list)
-        foot = QHBoxLayout()
-        foot.setSpacing(6)
-        for keys, what in (("↑↓", "move"), ("↵", "run"), ("esc", "close")):
-            foot.addWidget(label(keys, "kbd"), 0, Qt.AlignVCenter)
-            foot.addWidget(label(what, "small"))
-            foot.addSpacing(8)
-        foot.addStretch(1)
-        self.count = label("", "small")
-        foot.addWidget(self.count)
-        lay.addLayout(foot)
 
         self.input.textChanged.connect(self._refresh)
         self.input.installEventFilter(self)
@@ -357,10 +325,7 @@ class CommandPalette(Overlay):
         self.input.setFocus()
 
     def _refresh(self, text):
-        found = rank(self.commands, text)
-        self.list.set_commands(found, grouped=not text.strip())
-        n = len(found)
-        self.count.setText(f"{n} result{'s' if n != 1 else ''}")
+        self.list.set_commands(rank(self.commands, text), grouped=not text.strip())
         self._place()
 
     def _run(self, cmd):
@@ -409,31 +374,24 @@ SHORTCUTS = (
 
 class ShortcutSheet(Overlay):
     def __init__(self, parent):
-        super().__init__(parent, width=560)
+        super().__init__(parent, width=440)
         self.setFocusPolicy(Qt.StrongFocus)
         lay = QVBoxLayout(self.panel)
-        lay.setContentsMargins(28, 24, 28, 24)
-        lay.setSpacing(16)
-        lay.addWidget(label("KEYBOARD SHORTCUTS", "eyebrow"))
-        lay.addWidget(label("Work faster", "title"))
+        lay.setContentsMargins(18, 14, 18, 16)
+        lay.setSpacing(10)
+        lay.addWidget(label("Keyboard shortcuts", "title"))
         grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(10)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(7)
         for i, (keys, what) in enumerate(SHORTCUTS):
-            cell = QHBoxLayout()
-            cell.setSpacing(4)
-            for part in keys.split("+"):
-                cell.addWidget(label(part, "kbd"), 0, Qt.AlignVCenter)
-            cell.addStretch(1)
-            holder = QWidget()
-            holder.setLayout(cell)
-            holder.setFixedWidth(96)
-            r, c = i // 2, (i % 2) * 2
-            grid.addWidget(holder, r, c)
-            grid.addWidget(label(what, "muted"), r, c + 1)
+            grid.addWidget(label(what), i, 0)
+            k = label(keys, "value")
+            k.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            grid.addWidget(k, i, 1)
+        grid.setColumnStretch(0, 1)
         lay.addLayout(grid)
-        lay.addWidget(label("Typing effects take plain key presses in this window, so the "
-                            "shortcuts all use Ctrl or a function key.", "small", wrap=True))
+        lay.addWidget(label("Typing effects take plain key presses in this window, so "
+                            "shortcuts use Ctrl or a function key.", "small", wrap=True))
 
     def open(self):
         super().open()
