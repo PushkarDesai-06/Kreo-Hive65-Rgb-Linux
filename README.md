@@ -360,6 +360,10 @@ run in the middle, and tune it in the inspector on the right. Hover over any
 button, slider or key and a tooltip tells you what it does, or press Ctrl+K and
 type what you want.
 
+| Command palette | Color picker | Light theme |
+| --- | --- | --- |
+| ![Command palette](docs/command-palette.png) | ![Color picker](docs/color-picker.png) | ![Paper Indigo theme](docs/light-theme.png) |
+
 ### Download it (AppImage)
 
 The easiest way: grab `Keyboard_Studio-<version>-x86_64.AppImage` from the
