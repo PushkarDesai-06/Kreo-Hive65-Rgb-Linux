@@ -1,41 +1,29 @@
-"""Main window: sidebar of modes on the left, the live keyboard preview in the
-center and the selected effect's adjustments below it. The header holds the
-keyboard model, connection status, the live-on-keyboard switch and the
-background controls."""
+"""Main window: sidebar of modes on the left, the stage with the live keyboard
+preview in the center and the selected effect's adjustments below it. The
+header holds the command bar, the keyboard model, connection status, the
+live-on-keyboard toggle and the background controls."""
 import os
+import time
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
-                               QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+                               QMenu, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget)
 
 from device import PROFILES
 from gui import catalog, hardware, icons, permissions, theme
-from gui.widgets.controls import (Badge, Banner, Card, Switch, ToastHost, button, label,
-                                  refresh_icons)
+from gui.background import slug
+from gui.widgets.controls import (Badge, Banner, CommandButton, LiveToggle, ToastHost, button,
+                                  label, refresh_icons)
 from gui.widgets.dialogs import (INPUT_CMD, ExportDialog, NameDialog, SettingsDialog,
                                  copy_text)
-from gui.widgets.keyboard_view import KeyboardView
+from gui.widgets.motion import fade_in
 from gui.widgets.param_panel import ParamPanel
 from gui.widgets.sidebar import Sidebar
+from gui.widgets.stage import Stage
 from gui.widgets.tooltip import set_tip
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-class ModeIcon(QLabel):
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(40, 40)
-        self.setAlignment(Qt.AlignCenter)
-        self.name = "keyboard"
-
-    def set_icon(self, name):
-        self.name = name
-        t = theme.tokens()
-        self.setStyleSheet(f"background: {t['surface2']}; border: 1px solid {t['border']};"
-                           "border-radius: 10px;")
-        self.setPixmap(icons.pixmap(name, t["fg"], 20))
 
 
 class MainWindow(QMainWindow):
@@ -47,6 +35,7 @@ class MainWindow(QMainWindow):
         self.quitting = False
         self.capture_keys = False
         self.banners = {}
+        self.focus_mode = False
         self._last_seq = -1
         self.setWindowTitle("Keyboard Studio")
         self.setMinimumSize(1060, 700)
@@ -62,7 +51,8 @@ class MainWindow(QMainWindow):
         main = QVBoxLayout()
         main.setContentsMargins(0, 0, 0, 0)
         main.setSpacing(0)
-        main.addWidget(self._build_header())
+        self.header = self._build_header()
+        main.addWidget(self.header)
         main.addWidget(self._build_content(), 1)
         root.addLayout(main, 1)
         self.setCentralWidget(central)
@@ -90,17 +80,25 @@ class MainWindow(QMainWindow):
         h = QWidget()
         h.setObjectName("Header")
         h.setAttribute(Qt.WA_StyledBackground)
-        h.setFixedHeight(62)
+        h.setFixedHeight(64)
         lay = QHBoxLayout(h)
-        lay.setContentsMargins(24, 0, 20, 0)
+        lay.setContentsMargins(22, 0, 18, 0)
         lay.setSpacing(10)
+
+        self.command_btn = CommandButton()
+        self.command_btn.setMaximumWidth(360)
+        set_tip(self.command_btn, "Command palette (Ctrl+K)",
+                "Jump to any effect or preset, or run an action, by typing a few letters.")
+        lay.addWidget(self.command_btn, 1)
+        lay.addSpacing(6)
 
         kb = QLabel()
         kb.setPixmap(icons.pixmap("keyboard", theme.tokens()["muted"], 18))
         self._kb_icon = kb
         lay.addWidget(kb)
         self.profile_box = QComboBox()
-        self.profile_box.setMinimumWidth(250)
+        self.profile_box.setMinimumWidth(170)
+        self.profile_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.profile_box.setCursor(Qt.PointingHandCursor)
         set_tip(self.profile_box, "Keyboard model",
                 "Which keyboard layout to preview and drive. Boards that share a USB id "
@@ -117,33 +115,20 @@ class MainWindow(QMainWindow):
                                tip_body="Stop the effect that is running in the background.")
         self.stop_btn.clicked.connect(self.studio.stop_background)
         lay.addWidget(self.stop_btn)
-        lay.addSpacing(8)
+        lay.addSpacing(4)
 
-        live = QWidget()
-        ll = QHBoxLayout(live)
-        ll.setContentsMargins(10, 0, 10, 0)
-        ll.setSpacing(9)
-        self.live_switch = Switch()
-        ll.addWidget(self.live_switch)
-        self.live_label = label("Live on keyboard")
-        self.live_label.setStyleSheet("font-weight: 500;")
-        ll.addWidget(self.live_label)
-        set_tip(live, "Live on keyboard",
+        self.live_switch = LiveToggle()
+        set_tip(self.live_switch, "Live on keyboard (Ctrl+L)",
                 "Mirror the preview on your physical keyboard in real time while you "
                 "experiment. Turn it off to just preview on screen.")
-        set_tip(self.live_switch, "Live on keyboard",
-                "Mirror the preview on your physical keyboard in real time while you "
-                "experiment. Turn it off to just preview on screen.")
-        self.live_label.mousePressEvent = lambda e: self.live_switch.toggle()
-        lay.addWidget(live)
+        lay.addWidget(self.live_switch)
 
-        self.run_btn = button("Run in background", icon="play", variant="primary",
-                              tip="Run in background",
-                              tip_body="Keep this effect on your keyboard after you close the "
-                                       "app. It runs as a small background process with no window.")
+        self.run_btn = button("Run in background", icon="play", variant="primary")
+        self.run_btn.setMinimumHeight(36)
         lay.addWidget(self.run_btn)
         self.more_btn = button(icon="more", size="icon", tip="More actions",
                                tip_body="Copy the command, export a toggle script, settings.")
+        self.more_btn.setFixedSize(36, 36)
         self.more_btn.clicked.connect(self._more_menu)
         lay.addWidget(self.more_btn)
         return h
@@ -152,73 +137,52 @@ class MainWindow(QMainWindow):
         w = QWidget()
         w.setObjectName("Content")
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(28, 22, 28, 0)
+        lay.setContentsMargins(24, 18, 24, 0)
         lay.setSpacing(14)
-
-        title_row = QHBoxLayout()
-        title_row.setSpacing(14)
-        self.mode_icon = ModeIcon()
-        title_row.addWidget(self.mode_icon, 0, Qt.AlignTop)
-        tcol = QVBoxLayout()
-        tcol.setSpacing(3)
-        crumb = QHBoxLayout()
-        crumb.setSpacing(6)
-        self.group_lbl = label("", "small")
-        crumb.addWidget(self.group_lbl)
-        self.preset_lbl = label("", "small")
-        crumb.addWidget(self.preset_lbl)
-        crumb.addStretch(1)
-        tcol.addLayout(crumb)
-        self.title = label("", "title")
-        tcol.addWidget(self.title)
-        self.desc = label("", "muted", wrap=True)
-        tcol.addWidget(self.desc)
-        title_row.addLayout(tcol, 1)
-        self.reset_btn = button("Reset", icon="reset", tip="Reset to defaults",
-                                tip_body="Put every setting of this effect back to its default.")
-        self.save_btn = button("Save preset", icon="bookmark", tip="Save as preset",
-                               tip_body="Save this effect with its current settings as a named "
-                                        "favorite in the sidebar.")
-        self.copy_btn = button(icon="terminal", size="icon", tip="Copy command",
-                               tip_body="Copy the terminal command that runs exactly this effect.")
-        for b in (self.reset_btn, self.save_btn, self.copy_btn):
-            title_row.addWidget(b, 0, Qt.AlignTop)
-        lay.addLayout(title_row)
+        self.content_layout = lay
 
         self.banner_box = QVBoxLayout()
         self.banner_box.setSpacing(8)
         lay.addLayout(self.banner_box)
 
-        kcard = Card()
-        kcard.outer.setContentsMargins(10, 10, 10, 10)
-        kcard.outer.setSpacing(4)
-        self.keyboard = KeyboardView()
-        self.keyboard.setMinimumHeight(230)
-        kcard.body_layout.addWidget(self.keyboard)
-        cap = QHBoxLayout()
-        cap.setContentsMargins(8, 0, 8, 2)
-        self.caption = label("", "small")
-        cap.addWidget(self.caption)
-        cap.addStretch(1)
-        self.live_caption = label("", "small")
-        cap.addWidget(self.live_caption)
-        kcard.body_layout.addLayout(cap)
-        kcard.setMaximumHeight(400)
-        lay.addWidget(kcard, 5)
+        self.stage = Stage()
+        self.keyboard = self.stage.keyboard
+        self.title = self.stage.title
+        self.desc = self.stage.desc
+        self.mode_icon = self.stage.mode_icon
+        self.caption = self.stage.caption
+        self.live_caption = self.stage.live_caption
+        lay.addWidget(self.stage, 6)
 
-        adj = QHBoxLayout()
-        adj.setContentsMargins(0, 6, 0, 0)
+        self.adjust_bar = QWidget()
+        adj = QHBoxLayout(self.adjust_bar)
+        adj.setContentsMargins(2, 4, 0, 0)
+        adj.setSpacing(8)
         adj.addWidget(label("Adjustments", "h2"))
-        adj.addSpacing(8)
-        adj.addWidget(label("Changes apply instantly.", "small"))
+        adj.addSpacing(4)
+        self.adjust_hint = label("Changes apply instantly.", "small")
+        adj.addWidget(self.adjust_hint)
         adj.addStretch(1)
-        lay.addLayout(adj)
+        self.reset_btn = button("Reset all", icon="reset", size="sm", variant="ghost",
+                                tip="Reset to defaults",
+                                tip_body="Put every setting of this effect back to its default.")
+        self.save_btn = button("Save preset", icon="bookmark", size="sm",
+                               tip="Save as preset (Ctrl+S)",
+                               tip_body="Save this effect with its current settings as a named "
+                                        "favorite in the sidebar.")
+        self.copy_btn = button(icon="terminal", size="icon", tip="Copy command",
+                               tip_body="Copy the terminal command that runs exactly this effect.")
+        self.copy_btn.setFixedSize(30, 30)
+        for b in (self.reset_btn, self.save_btn, self.copy_btn):
+            adj.addWidget(b)
+        lay.addWidget(self.adjust_bar)
 
         self.panel = ParamPanel()
-        scroll = QScrollArea()
+        self.panel_scroll = scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        holder = QWidget()
+        scroll.setFrameShape(QFrame.NoFrame)
+        self.panel_holder = holder = QWidget()
         hl = QVBoxLayout(holder)
         hl.setContentsMargins(0, 0, 4, 24)
         hl.addWidget(self.panel)
@@ -236,6 +200,10 @@ class MainWindow(QMainWindow):
         self.sidebar.settingsRequested.connect(self.open_settings)
         self.panel.changed.connect(s.set_values)
         self.keyboard.keyPressed.connect(s.inject_key)
+        self.stage.snapshotRequested.connect(self.snapshot)
+        self.stage.focusRequested.connect(self.toggle_focus)
+        self.stage.palette.copied.connect(lambda hx: self._copy(hx, f"Copied {hx}."))
+        self.command_btn.clicked.connect(self.open_palette)
         self.live_switch.toggled.connect(self._live_toggled)
         self.run_btn.clicked.connect(lambda: s.run_in_background())
         self.reset_btn.clicked.connect(s.reset_values)
@@ -261,6 +229,10 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self._save_preset)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.sidebar.search.setFocus)
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_settings)
+        QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_palette)
+        QShortcut(QKeySequence("Ctrl+P"), self, activated=self.open_palette)
+        QShortcut(QKeySequence("F11"), self, activated=self.toggle_focus)
+        QShortcut(QKeySequence("Escape"), self, activated=lambda: self.focus_mode and self.toggle_focus())
         set_tip(self.run_btn, "Run in background (Ctrl+B)",
                 "Keep this effect on your keyboard after you close the app. It runs as a "
                 "small background process with no window.")
@@ -269,18 +241,22 @@ class MainWindow(QMainWindow):
         self.toasts.show_toast(text, kind)
 
     # -- state updates -----------------------------------------------------------
+    def _set_eyebrow(self, mode, preset_id):
+        group = dict(catalog.GROUPS)[mode.group].upper()
+        p = self.settings.preset(preset_id) if preset_id else None
+        self.stage.eyebrow.setText(f"{group}  ·  PRESET “{p['name'].upper()}”" if p else group)
+
     def _on_mode(self, mode, values, preset_id):
-        group = dict(catalog.GROUPS)[mode.group]
-        self.group_lbl.setText(group)
-        if preset_id:
-            p = self.settings.preset(preset_id)
-            self.preset_lbl.setText(f"·  Preset: {p['name']}" if p else "")
-        else:
-            self.preset_lbl.setText("")
+        changed = self.title.text() != mode.label or preset_id != getattr(self, "_shown_preset", None)
+        self._shown_preset = preset_id
+        self._set_eyebrow(mode, preset_id)
         self.title.setText(mode.label)
         self.desc.setText(mode.description)
         self.mode_icon.set_icon(mode.icon)
         self.panel.set_mode(mode, values)
+        if changed and self.isVisible():
+            fade_in(self.stage.title_block, 320, rise=10)
+            fade_in(self.panel_holder, 300, rise=14, delay=40)
         self.sidebar.select("preset:" + preset_id if preset_id else mode.id)
         for key in list(self.banners):
             if key in ("audio", "input", "error"):
@@ -292,7 +268,8 @@ class MainWindow(QMainWindow):
     def _on_values(self, values):
         if self.studio.active_preset:
             self.studio.active_preset = None
-            self.preset_lbl.setText("")
+            self._shown_preset = None
+            self._set_eyebrow(self.studio.mode, None)
             self.sidebar.select(self.studio.mode.id)
 
     def _refresh_profiles(self):
@@ -305,7 +282,7 @@ class MainWindow(QMainWindow):
             if p.experimental:
                 name += " (experimental)"
             if p.id in detected:
-                name += "  ·  detected"
+                name += "  ✓"
             box.addItem(name, p.id)
         box.setCurrentIndex(max(0, box.findData(self.studio.profile.id)))
         box.blockSignals(False)
@@ -322,7 +299,7 @@ class MainWindow(QMainWindow):
         label_ = st["label"]
         if state == "connected" and st.get("dev"):
             label_ = f"Connected · {os.path.basename(st['dev'])}"
-        self.conn.set(label_, kind)
+        self.conn.set(label_, kind, pulse=state == "reconnecting")
         tips = {
             "connected": ("Keyboard connected", "Ready to light up. Turn on “Live on keyboard” "
                           "or run an effect in the background."),
@@ -373,7 +350,8 @@ class MainWindow(QMainWindow):
         visible = rec is not None and rec.get("kind") in ("runner", "cli")
         if visible:
             where = "In background" if rec.get("kind") == "runner" else "From terminal"
-            self.owner_badge.set(f"{where} · {studio.owner_label(rec) or 'effect'}", "success")
+            self.owner_badge.set(f"{where} · {studio.owner_label(rec) or 'effect'}", "success",
+                                 pulse=True)
             set_tip(self.owner_badge, "Running now",
                     f"{studio.owner_label(rec)} is driving your keyboard (process "
                     f"{rec.get('pid')}). It keeps running after you close this app.")
@@ -405,6 +383,7 @@ class MainWindow(QMainWindow):
                 f"<span style='color:{theme.tokens()['success']}'>●</span>&nbsp; Live on your keyboard")
         else:
             self.live_caption.setText("")
+        self.live_caption.setVisible(self.studio.send)
 
     def _on_engine(self, ev):
         t = ev["type"]
@@ -445,7 +424,6 @@ class MainWindow(QMainWindow):
     def _on_theme(self):
         refresh_icons(self)
         self._kb_icon.setPixmap(icons.pixmap("keyboard", theme.tokens()["muted"], 18))
-        self.mode_icon.set_icon(self.mode_icon.name)
         self.panel.set_values(self.studio.values)
         self._update_caption()
         self.update()
@@ -454,7 +432,7 @@ class MainWindow(QMainWindow):
         seq, prof, colors, _bg = self.studio.engine.latest
         if seq != self._last_seq and prof is self.studio.profile:
             self._last_seq = seq
-            self.keyboard.set_frame(colors)
+            self.stage.set_frame(colors)
 
     # -- actions ------------------------------------------------------------------
     def _copy(self, text, msg="Copied to clipboard."):
@@ -501,6 +479,39 @@ class MainWindow(QMainWindow):
         if ok:
             self.studio.rescan()
 
+    def snapshot(self):
+        pm = self.stage.snapshot()
+        QGuiApplication.clipboard().setPixmap(pm)
+        pics = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation) or os.path.expanduser("~")
+        folder = os.path.join(pics, "Keyboard Studio")
+        name = f"{slug(self.studio.mode.label)}-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        try:
+            os.makedirs(folder, exist_ok=True)
+            pm.save(os.path.join(folder, name))
+            self.toast(f"Snapshot copied, and saved to {folder}.", "success")
+        except OSError:
+            self.toast("Snapshot copied to the clipboard.", "success")
+
+    def toggle_focus(self):
+        """Hide everything but the stage, for showing the board off."""
+        self.focus_mode = not self.focus_mode
+        on = self.focus_mode
+        for w in (self.sidebar, self.header, self.adjust_bar, self.panel_scroll):
+            w.setVisible(not on)
+        for b in self.banners.values():
+            b.setVisible(not on)
+        self.content_layout.setContentsMargins(*((14, 14, 14, 14) if on else (24, 18, 24, 0)))
+        self.stage.focus_btn.setProperty("icon_name", "minimize" if on else "maximize")
+        refresh_icons(self.stage)
+        set_tip(self.stage.focus_btn, "Leave focus mode (Esc)" if on else "Focus mode (F11)",
+                "Bring back the sidebar and settings." if on else
+                "Hide everything but the keyboard. Press F11 or Esc to come back.")
+        fade_in(self.stage, 280)
+
+    def open_palette(self):
+        self.sidebar.search.setFocus()
+        self.sidebar.search.selectAll()
+
     def export_script(self, title=None, mode=None, values=None):
         title = title or self.studio.mode.label
         path, text = self.studio.script(title, mode, values)
@@ -545,6 +556,8 @@ class MainWindow(QMainWindow):
                 name = reactive.EVDEV_TO_NAME.get(ev.nativeScanCode() - 8)
                 if name is not None and obj is self.windowHandle():
                     if not ev.isAutoRepeat():
+                        if et == QEvent.KeyPress:
+                            self.keyboard.ripple(name)
                         self.studio.inject_key(name, et == QEvent.KeyPress)
                     return True
                 if name is not None:

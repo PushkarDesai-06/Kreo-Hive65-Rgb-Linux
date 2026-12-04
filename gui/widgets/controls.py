@@ -1,6 +1,8 @@
 """shadcn-style primitives painted with QPainter so they follow the theme
 tokens exactly: Switch, Slider, Segmented, color swatches, badges, banners,
 toasts and a few button helpers."""
+import math
+
 from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
                             QTimer, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen,
@@ -938,3 +940,154 @@ class Card(QFrame):
         if self.collapsible and e.position().y() < 44:
             self.toggle()
         super().mousePressEvent(e)
+
+
+# ------------------------------------------------------------- live toggle --
+class LiveToggle(QAbstractButton):
+    """The big "Live on keyboard" pill: a switch and a label in one target.
+    While on it tints green and a halo breathes around it, so it is obvious
+    from across the room that the physical board follows the preview."""
+
+    def __init__(self, text="Live on keyboard", parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self._text = text
+        self._pos = 0.0
+        self._phase = 0.0
+        self._anim = QVariantAnimation(self, duration=240, easingCurve=QEasingCurve.OutBack)
+        self._anim.valueChanged.connect(self._set_pos)
+        self._breath = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=2200,
+                                         loopCount=-1)
+        self._breath.valueChanged.connect(self._set_phase)
+        self.toggled.connect(self._animate)
+
+    def sizeHint(self):
+        f = self._font()
+        return QSize(QFontMetrics(f).horizontalAdvance(self._text) + 70, 38)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def _font(self):
+        f = self.font()
+        f.setPixelSize(13)
+        f.setWeight(f.Weight.DemiBold)
+        return f
+
+    def _set_pos(self, v):
+        self._pos = v
+        self.update()
+
+    def _set_phase(self, v):
+        self._phase = v
+        self.update()
+
+    def _animate(self, on):
+        self._anim.stop()
+        self._anim.setStartValue(self._pos)
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+        self._breathe(on)
+
+    def _breathe(self, on):
+        if on:
+            self._breath.start()
+        else:
+            self._breath.stop()
+            self._phase = 0.0
+
+    def setChecked(self, on):
+        super().setChecked(on)
+        self._anim.stop()
+        self._pos = 1.0 if on else 0.0
+        self._breathe(on)
+        self.update()
+
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        k = max(0.0, min(1.0, self._pos))
+        r = QRectF(self.rect()).adjusted(4, 3, -4, -3)
+        rad = r.height() / 2
+        if k > 0.01:
+            pulse = 0.5 + 0.5 * math.sin(self._phase * math.tau)
+            for i, a in ((6, 0.05), (3.5, 0.09), (1.5, 0.16)):
+                p.setPen(Qt.NoPen)
+                p.setBrush(qc("success", a * k * (0.6 + 0.4 * pulse)))
+                p.drawRoundedRect(r.adjusted(-i, -i, i, i), rad + i, rad + i)
+        border = _lerp_color(qc("border_strong") if self.underMouse() else qc("border"),
+                             qc("success", 0.7), k)
+        p.setPen(QPen(qc("ring"), 2) if self.hasFocus() else QPen(border, 1))
+        p.setBrush(_lerp_color(qc("surface"), qc("success", 0.12), k))
+        p.drawRoundedRect(r, rad, rad)
+
+        track = QRectF(r.left() + 9, r.center().y() - 9, 32, 18)
+        p.setPen(Qt.NoPen)
+        p.setBrush(_lerp_color(qc("surface3"), qc("success"), k))
+        p.drawRoundedRect(track, 9, 9)
+        d = 12
+        x = track.left() + 3 + (track.width() - d - 6) * self._pos
+        p.setBrush(QColor(0, 0, 0, 60))
+        p.drawEllipse(QRectF(x, track.top() + 3.5, d, d))
+        p.setBrush(QColor("#ffffff") if k > 0.5 else qc("fg"))
+        p.drawEllipse(QRectF(x, track.top() + 3, d, d))
+
+        p.setFont(self._font())
+        p.setPen(_lerp_color(qc("muted"), qc("fg"), max(k, 0.6 if self.underMouse() else 0.0)))
+        p.drawText(QRectF(track.right() + 10, r.top(), r.width(), r.height()),
+                   Qt.AlignVCenter, self._text)
+
+
+# ----------------------------------------------------------- command button --
+class CommandButton(QAbstractButton):
+    """Looks like a search field; opens the command palette."""
+
+    def __init__(self, text="Search or jump to…", shortcut="Ctrl K", parent=None):
+        super().__init__(parent)
+        self._text, self._shortcut = text, shortcut
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(36)
+        self.setMinimumWidth(220)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def sizeHint(self):
+        return QSize(320, 36)
+
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hot = self.underMouse()
+        p.setPen(QPen(qc("ring") if self.hasFocus() else qc("border_strong") if hot else qc("border"), 1))
+        p.setBrush(qc("surface2") if hot else qc("surface"))
+        p.drawRoundedRect(r, 10, 10)
+        p.drawPixmap(12, int(r.center().y() - 8), icons.pixmap("search", tok("muted"), 16))
+        f = self.font()
+        f.setPixelSize(13)
+        p.setFont(f)
+        p.setPen(qc("muted"))
+        mono = theme.mono_font(11)
+        kw = QFontMetrics(mono).horizontalAdvance(self._shortcut) + 14
+        text = QFontMetrics(f).elidedText(self._text, Qt.ElideRight, int(r.width() - 52 - kw))
+        p.drawText(QRectF(38, r.top(), r.width() - 48 - kw, r.height()), Qt.AlignVCenter, text)
+        chip = QRectF(r.right() - kw - 8, r.center().y() - 10, kw, 20)
+        p.setPen(QPen(qc("border_strong"), 1))
+        p.setBrush(qc("surface2"))
+        p.drawRoundedRect(chip, 5, 5)
+        p.setFont(mono)
+        p.setPen(qc("muted"))
+        p.drawText(chip, Qt.AlignCenter, self._shortcut)
