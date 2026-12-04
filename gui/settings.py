@@ -25,6 +25,7 @@ DEFAULTS = {
     "window": None,
     "collapsed_groups": [],    # sidebar groups folded away
     "stage": {"legends": True, "glow": True},
+    "inspector_width": 312,
 }
 
 

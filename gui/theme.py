@@ -140,6 +140,8 @@ QWidget#StatusBar {{ background: {t['panel']}; border-top: 1px solid {t['border'
 QWidget#SidebarList, QWidget#Content, QWidget#InspectorBody {{ background: transparent; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 
+QSplitter::handle {{ background: transparent; }}
+QSplitter::handle:hover {{ background: {t['border_strong']}; }}
 QLabel {{ background: transparent; }}
 QLabel[role="title"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[role="h2"] {{ font-size: 13px; font-weight: 600; }}

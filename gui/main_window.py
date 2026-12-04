@@ -10,7 +10,8 @@ import time
 from PySide6.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-                               QMenu, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget)
+                               QMenu, QPlainTextEdit, QScrollArea, QSplitter, QVBoxLayout,
+                               QWidget)
 
 from device import PROFILES
 from gui import catalog, hardware, icons, permissions, theme
@@ -27,6 +28,7 @@ from gui.widgets.stage import Stage
 from gui.widgets.tooltip import set_tip
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+INSPECTOR_MIN, INSPECTOR_MAX = 280, 560
 
 
 class MainWindow(QMainWindow):
@@ -57,9 +59,17 @@ class MainWindow(QMainWindow):
         body.setSpacing(0)
         self.sidebar = Sidebar()
         body.addWidget(self.sidebar)
-        body.addWidget(self._build_content(), 1)
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(4)
+        self.splitter.addWidget(self._build_content())
         self.inspector = self._build_inspector()
-        body.addWidget(self.inspector)
+        self.splitter.addWidget(self.inspector)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.splitterMoved.connect(
+            lambda *_: self.settings.__setitem__("inspector_width", self.inspector.width()))
+        body.addWidget(self.splitter, 1)
         root.addLayout(body, 1)
         self.status_bar = self._build_status()
         root.addWidget(self.status_bar)
@@ -74,6 +84,8 @@ class MainWindow(QMainWindow):
         self.sidebar.set_presets(studio.presets())
         self.sidebar.set_folded(self.settings["collapsed_groups"])
         self.stage.apply_view(self.settings["stage"])
+        width = max(INSPECTOR_MIN, min(INSPECTOR_MAX, self.settings["inspector_width"]))
+        self.splitter.setSizes([self.width() - self.sidebar.width() - width, width])
 
         self.frame_timer = QTimer(self)
         self.frame_timer.setInterval(16)
@@ -177,7 +189,8 @@ class MainWindow(QMainWindow):
         w = QWidget()
         w.setObjectName("Inspector")
         w.setAttribute(Qt.WA_StyledBackground)
-        w.setFixedWidth(312)
+        w.setMinimumWidth(INSPECTOR_MIN)
+        w.setMaximumWidth(INSPECTOR_MAX)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
