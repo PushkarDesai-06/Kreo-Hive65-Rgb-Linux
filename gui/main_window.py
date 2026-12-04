@@ -19,7 +19,7 @@ from gui.widgets.controls import (Badge, Banner, CommandButton, LiveToggle, Toas
 from gui.widgets.dialogs import (INPUT_CMD, ExportDialog, NameDialog, SettingsDialog,
                                  copy_text)
 from gui.widgets.motion import fade_in
-from gui.widgets.palette import Command, CommandPalette, ShortcutSheet
+from gui.widgets.palette import Command, CommandPalette, Overlay, ShortcutSheet
 from gui.widgets.param_panel import ParamPanel
 from gui.widgets.sidebar import Sidebar
 from gui.widgets.stage import Stage
@@ -250,7 +250,8 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+P"), self, activated=self.open_palette)
         QShortcut(QKeySequence("Ctrl+/"), self, activated=self.show_shortcuts)
         QShortcut(QKeySequence("F11"), self, activated=self.toggle_focus)
-        QShortcut(QKeySequence("Escape"), self, activated=lambda: self.focus_mode and self.toggle_focus())
+        self.esc_shortcut = QShortcut(QKeySequence("Escape"), self, activated=self.toggle_focus)
+        self.esc_shortcut.setEnabled(False)
         set_tip(self.run_btn, "Run in background (Ctrl+B)",
                 "Keep this effect on your keyboard after you close the app. It runs as a "
                 "small background process with no window.")
@@ -530,6 +531,7 @@ class MainWindow(QMainWindow):
         """Hide everything but the stage, for showing the board off."""
         self.focus_mode = not self.focus_mode
         on = self.focus_mode
+        self.esc_shortcut.setEnabled(on)
         for w in (self.sidebar, self.header, self.adjust_bar, self.panel_scroll):
             w.setVisible(not on)
         for b in self.banners.values():
@@ -642,6 +644,8 @@ class MainWindow(QMainWindow):
         et = ev.type()
         if self.capture_keys and et in (QEvent.KeyPress, QEvent.KeyRelease) and self.isActiveWindow():
             focus = QGuiApplication.focusObject()
+            if any(o.isVisible() for o in self.centralWidget().findChildren(Overlay)):
+                return super().eventFilter(obj, ev)  # the palette or sheet has the keys
             if not isinstance(focus, (QLineEdit, QPlainTextEdit, QComboBox)):
                 import reactive
                 name = reactive.EVDEV_TO_NAME.get(ev.nativeScanCode() - 8)

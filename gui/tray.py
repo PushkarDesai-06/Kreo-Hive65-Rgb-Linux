@@ -1,27 +1,42 @@
 """System tray icon: open the window, start any effect in the background,
 apply presets, stop the lighting and toggle launch-on-login."""
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from gui import autostart, catalog, icons, theme
 
 
+ICON_KEYS = ((255, 80, 80), (255, 170, 60), (240, 236, 87), (60, 210, 140), (70, 150, 255),
+             (170, 100, 255))
+
+
 def app_icon():
+    """The app mark: an accent tile holding a tiny six-key keyboard in rainbow
+    colors, like the sidebar logo at rest."""
     t = theme.tokens()
     ic = QIcon()
-    for size in (16, 22, 24, 32, 48, 64, 128):
+    for size in (16, 22, 24, 32, 48, 64, 128, 256):
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         p.setBrush(theme.qcolor("accent"))
-        p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.24, size * 0.24)
-        inner = int(size * 0.62)
-        p.drawPixmap(int((size - inner) / 2), int((size - inner) / 2),
-                     icons.pixmap("keyboard", t["accent_fg"], inner).scaled(
-                         inner, inner, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.26, size * 0.26)
+        pad_x, pad_y = size * 0.18, size * 0.27
+        gap = max(1.0, size * 0.06)
+        kw = (size - 2 * pad_x - 2 * gap) / 3
+        kh = (size - 2 * pad_y - gap) / 2
+        dark = QColor(t["accent_fg"])
+        for i, rgb in enumerate(ICON_KEYS):
+            col, row = i % 3, i // 3
+            r = QRectF(pad_x + col * (kw + gap), pad_y + row * (kh + gap), kw, kh)
+            p.setBrush(dark)
+            p.drawRoundedRect(r, size * 0.05, size * 0.05)
+            p.setBrush(QColor(*rgb))
+            p.drawRoundedRect(r.adjusted(size * 0.02, size * 0.02, -size * 0.02, -size * 0.02),
+                              size * 0.04, size * 0.04)
         p.end()
         ic.addPixmap(pm)
     return ic
