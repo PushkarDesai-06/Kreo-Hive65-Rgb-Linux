@@ -133,8 +133,8 @@ class Stage(QWidget):
         self.legends_btn = self._tool("type", "Key labels", "Show or hide the letters on the keys.",
                                       checkable=True)
         self.glow_btn = self._tool("sun", "Light bleed",
-                                   "Let each key's light spill onto its neighbours, like the real "
-                                   "board in a dark room. Turn off for flat keycaps.", checkable=True)
+                                   "Let each key's light spread softly onto its neighbours, like the "
+                                   "real board in a dark room. Off keeps the light close to each key.", checkable=True)
         self.snap_btn = self._tool("camera", "Snapshot",
                                    "Copy a picture of the preview to the clipboard and save it "
                                    "to your Pictures folder.")

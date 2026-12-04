@@ -431,7 +431,7 @@ git tag v1.0.0 && git push origin v1.0.0
   small squares in the bottom right are the frame's main colors (click one to
   copy its hex).
 - **Preview buttons** (top right): hide the key labels, turn off the light
-  bleed between keys for flat keycaps, take a **snapshot** (copied to the
+  bleed so each key's light stays close to it, take a **snapshot** (copied to the
   clipboard and saved to `~/Pictures/Keyboard Studio/`), and **focus mode**
   (F11), which hides everything but the keyboard. Esc brings it all back.
 - **Right, the inspector:** the selected effect's name and what it does, then
