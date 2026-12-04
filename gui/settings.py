@@ -22,6 +22,8 @@ DEFAULTS = {
     "close_to_tray": True,
     "keep_lighting_on_close": True,
     "window": None,
+    "collapsed_groups": [],    # sidebar groups folded away
+    "stage": {"legends": True, "glow": True},
 }
 
 

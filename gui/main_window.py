@@ -64,6 +64,8 @@ class MainWindow(QMainWindow):
         self._on_device(studio.device_state())
         self._on_owner(studio.runner.owner)
         self.sidebar.set_presets(studio.presets())
+        self.sidebar.set_folded(self.settings["collapsed_groups"])
+        self.stage.apply_view(self.settings["stage"])
 
         self.frame_timer = QTimer(self)
         self.frame_timer.setInterval(16)
@@ -108,15 +110,9 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.conn)
         lay.addStretch(1)
 
-        self.owner_badge = Badge("", "success")
-        lay.addWidget(self.owner_badge)
-        self.stop_btn = button("Stop", icon="stop", variant="danger", size="sm",
-                               tip="Stop lighting",
-                               tip_body="Stop the effect that is running in the background.")
-        self.stop_btn.clicked.connect(self.studio.stop_background)
-        lay.addWidget(self.stop_btn)
         lay.addSpacing(4)
 
+        self.stop_btn = self.sidebar.now_playing.action
         self.live_switch = LiveToggle()
         set_tip(self.live_switch, "Live on keyboard (Ctrl+L)",
                 "Mirror the preview on your physical keyboard in real time while you "
@@ -198,6 +194,12 @@ class MainWindow(QMainWindow):
         self.sidebar.presetSelected.connect(s.apply_preset)
         self.sidebar.presetAction.connect(self._preset_action)
         self.sidebar.settingsRequested.connect(self.open_settings)
+        self.sidebar.shortcutsRequested.connect(self.show_shortcuts)
+        self.sidebar.groupsChanged.connect(lambda g: self.settings.__setitem__("collapsed_groups", g))
+        self.sidebar.now_playing.actionClicked.connect(self._dock_action)
+        self.stage.zonesChanged.connect(self.sidebar.logo.set_zones)
+        for b in (self.stage.legends_btn, self.stage.glow_btn):
+            b.toggled.connect(lambda _on: self.settings.__setitem__("stage", self.stage.view_prefs()))
         self.panel.changed.connect(s.set_values)
         self.keyboard.keyPressed.connect(s.inject_key)
         self.stage.snapshotRequested.connect(self.snapshot)
@@ -258,6 +260,8 @@ class MainWindow(QMainWindow):
             fade_in(self.stage.title_block, 320, rise=10)
             fade_in(self.panel_holder, 300, rise=14, delay=40)
         self.sidebar.select("preset:" + preset_id if preset_id else mode.id)
+        if self.studio.send:
+            self._update_dock()
         for key in list(self.banners):
             if key in ("audio", "input", "error"):
                 self._drop_banner(key)
@@ -340,24 +344,37 @@ class MainWindow(QMainWindow):
         self.live_switch.setChecked(on)
         self.live_switch.blockSignals(False)
         self._update_caption()
+        self._update_dock()
         self._mark_active()
 
     def _live_toggled(self, on):
         self.studio.set_send(on)
 
     def _on_owner(self, rec):
-        studio = self.studio
-        visible = rec is not None and rec.get("kind") in ("runner", "cli")
-        if visible:
-            where = "In background" if rec.get("kind") == "runner" else "From terminal"
-            self.owner_badge.set(f"{where} · {studio.owner_label(rec) or 'effect'}", "success",
-                                 pulse=True)
-            set_tip(self.owner_badge, "Running now",
-                    f"{studio.owner_label(rec)} is driving your keyboard (process "
-                    f"{rec.get('pid')}). It keeps running after you close this app.")
-        self.owner_badge.setVisible(visible)
-        self.stop_btn.setVisible(visible)
+        self._update_dock()
         self._mark_active()
+
+    def _update_dock(self):
+        studio, dock = self.studio, self.sidebar.now_playing
+        rec = studio.runner.owner
+        if rec is not None and rec.get("kind") in ("runner", "cli"):
+            where = "IN BACKGROUND" if rec.get("kind") == "runner" else "FROM TERMINAL"
+            dock.show_state("background", where, studio.owner_label(rec) or "Lighting effect",
+                            f"Process {rec.get('pid')}", "stop", "danger",
+                            "Stop lighting", "Stop the effect that is running in the background.")
+        elif studio.send:
+            dock.show_state("live", "LIVE ON KEYBOARD", studio.mode.label,
+                            "Mirroring this preview", "power", None, "Turn off live (Ctrl+L)",
+                            "Stop mirroring the preview on your keyboard.")
+        else:
+            dock.clear()
+
+    def _dock_action(self):
+        rec = self.studio.runner.owner
+        if rec is not None and rec.get("kind") in ("runner", "cli"):
+            self.studio.stop_background()
+        else:
+            self.studio.set_send(False)
 
     def _mark_active(self):
         keys = set()
@@ -507,6 +524,9 @@ class MainWindow(QMainWindow):
                 "Bring back the sidebar and settings." if on else
                 "Hide everything but the keyboard. Press F11 or Esc to come back.")
         fade_in(self.stage, 280)
+
+    def show_shortcuts(self):
+        self.toast("Shortcuts: Ctrl+K palette, Ctrl+L live, Ctrl+B background, F11 focus.", "info")
 
     def open_palette(self):
         self.sidebar.search.setFocus()

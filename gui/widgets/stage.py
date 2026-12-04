@@ -172,6 +172,7 @@ class ActivityGraph(QWidget):
 class Stage(QWidget):
     snapshotRequested = Signal()
     focusRequested = Signal()
+    zonesChanged = Signal(list)   # six (r, g, b): the board in 3 columns x 2 rows
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -180,6 +181,7 @@ class Stage(QWidget):
         self._field = [[0.0, 0.0, 0.0] for _ in range(AMBIENT_W * AMBIENT_H)]
         self._ambient = None
         self._last_stats = 0.0
+        self._ticks = 0
         self.ambient_on = True
 
         lay = QVBoxLayout(self)
@@ -258,6 +260,15 @@ class Stage(QWidget):
         b.setFocusPolicy(Qt.TabFocus)
         return b
 
+    def apply_view(self, prefs):
+        self.legends_btn.setChecked(prefs.get("legends", True))
+        self.glow_btn.setChecked(prefs.get("glow", True))
+        self.keyboard.set_legends(self.legends_btn.isChecked())
+        self._set_glow(self.glow_btn.isChecked())
+
+    def view_prefs(self):
+        return {"legends": self.legends_btn.isChecked(), "glow": self.glow_btn.isChecked()}
+
     def _set_glow(self, on):
         self.ambient_on = on
         self.keyboard.set_glow(on)
@@ -287,9 +298,18 @@ class Stage(QWidget):
         if board.isEmpty():
             return
         sums = [[0.0, 0.0, 0.0, 0] for _ in range(AMBIENT_W * AMBIENT_H)]
+        zones = [[0.0, 0.0, 0.0, 0] for _ in range(6)]
         origin = self.keyboard.mapTo(self, QPointF(0, 0))
         w, h = max(1.0, self.width()), max(1.0, self.height())
+        bw, bh = max(1.0, board.width()), max(1.0, board.height())
         for pt, (r, g, b) in self.keyboard.glow_points():
+            zx = min(2, max(0, int(3 * (pt.x() - board.left()) / bw)))
+            zy = min(1, max(0, int(2 * (pt.y() - board.top()) / bh)))
+            z = zones[zy * 3 + zx]
+            z[0] += r
+            z[1] += g
+            z[2] += b
+            z[3] += 1
             x = (pt.x() + origin.x()) / w
             y = (pt.y() + origin.y()) / h
             ix = min(AMBIENT_W - 1, max(0, int(x * AMBIENT_W)))
@@ -303,6 +323,10 @@ class Stage(QWidget):
             target = [acc[i] / acc[3] for i in range(3)] if acc[3] else [0.0, 0.0, 0.0]
             for i in range(3):
                 cell[i] += (target[i] - cell[i]) * AMBIENT_EASE
+        self._ticks += 1
+        if self._ticks % 3 == 0:
+            self.zonesChanged.emit([tuple(int(z[i] / z[3]) if z[3] else 0 for i in range(3))
+                                    for z in zones])
         self._rebuild_ambient()
 
     def _rebuild_ambient(self):
