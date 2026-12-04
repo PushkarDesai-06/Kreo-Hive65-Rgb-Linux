@@ -180,6 +180,7 @@ class Stage(QWidget):
         self.setMinimumHeight(340)
         self._field = [[0.0, 0.0, 0.0] for _ in range(AMBIENT_W * AMBIENT_H)]
         self._ambient = None
+        self._static = None
         self._last_stats = 0.0
         self._ticks = 0
         self._colors = None
@@ -250,11 +251,12 @@ class Stage(QWidget):
         bottom.addWidget(self.activity)
         lay.addLayout(bottom)
 
+        self.keyboard.boardMoved.connect(self._invalidate)
         self.legends_btn.toggled.connect(self.keyboard.set_legends)
         self.glow_btn.toggled.connect(self._set_glow)
         self.snap_btn.clicked.connect(self.snapshotRequested)
         self.focus_btn.clicked.connect(self.focusRequested)
-        theme.ThemeManager.get().changed.connect(self._rebuild_ambient)
+        theme.ThemeManager.get().changed.connect(self._invalidate)
 
     def _tool(self, icon, title, body, checkable=False):
         b = button(icon=icon, variant="glass", size="icon", tip=title, tip_body=body)
@@ -275,7 +277,6 @@ class Stage(QWidget):
     def _set_glow(self, on):
         self.ambient_on = on
         self.keyboard.set_glow(on)
-        self._rebuild_ambient()
 
     # -- frames ----------------------------------------------------------------
     def set_frame(self, colors):
@@ -340,45 +341,53 @@ class Stage(QWidget):
         self._rebuild_ambient()
 
     def _rebuild_ambient(self):
-        if not self.ambient_on or self.width() < 2:
-            self._ambient = None
-            self.update()
-            return
-        img = QImage(AMBIENT_W, AMBIENT_H, QImage.Format_RGB32)
-        for i, (r, g, b) in enumerate(self._field):
-            img.setPixelColor(i % AMBIENT_W, i // AMBIENT_W, QColor(int(r), int(g), int(b)))
-        mid = img.scaled(AMBIENT_W * 4, AMBIENT_H * 4, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        self._ambient = QPixmap.fromImage(
-            mid.scaled(self.width() // 2 + 1, self.height() // 2 + 1, Qt.IgnoreAspectRatio,
-                       Qt.SmoothTransformation))
+        """Blur the light field up to the stage's size. Runs at most 30 times a
+        second; the floor and vignette are cached separately in _static."""
+        self._ambient = None
+        if self.ambient_on and self.width() > 2:
+            img = QImage(AMBIENT_W, AMBIENT_H, QImage.Format_RGB32)
+            for i, (r, g, b) in enumerate(self._field):
+                img.setPixelColor(i % AMBIENT_W, i // AMBIENT_W, QColor(int(r), int(g), int(b)))
+            mid = img.scaled(AMBIENT_W * 4, AMBIENT_H * 4, Qt.IgnoreAspectRatio,
+                             Qt.SmoothTransformation)
+            self._ambient = QPixmap.fromImage(mid.scaled(
+                self.width(), self.height(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
         self.update()
+
+    def _invalidate(self):
+        self._static = None
+        self._rebuild_ambient()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self._rebuild_ambient()
+        self._invalidate()
 
     # -- painting ------------------------------------------------------------------
-    def paintEvent(self, _ev):
-        t = theme.tokens()
-        dark = theme.ThemeManager.get().theme.dark
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
+    def _shape(self):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         shape = QPainterPath()
         shape.addRoundedRect(r, 18, 18)
+        return r, shape
+
+    def _base_color(self):
+        t = theme.tokens()
+        return QColor(t["bg"]).darker(130) if theme.ThemeManager.get().theme.dark else QColor(t["surface2"])
+
+    def _render_static(self):
+        """Floor grid, vignette and border: everything that only changes with
+        the size or the theme."""
+        t = theme.tokens()
+        dark = theme.ThemeManager.get().theme.dark
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(int(self.width() * dpr), int(self.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        r, shape = self._shape()
         p.setClipPath(shape)
-        base = QColor(t["bg"]).darker(130) if dark else QColor(t["surface2"])
-        p.fillRect(r, base)
-
-        if self._ambient is not None:
-            p.setOpacity(0.62 if dark else 0.35)
-            p.drawPixmap(r.toRect(), self._ambient)
-            p.setOpacity(1.0)
         self._paint_floor(p, r, dark)
-
-        # vignette so the light pools around the board and the corners stay dark
-        edge = QColor(base)
+        edge = self._base_color()
         for x0, y0, x1, y1, stops in ((0, 0, 0, 1, ((0.0, 0.55), (0.3, 0.0), (0.82, 0.0), (1.0, 0.7))),
                                       (0, 0, 1, 0, ((0.0, 0.6), (0.18, 0.0), (0.82, 0.0), (1.0, 0.6)))):
             g = QLinearGradient(r.left() + r.width() * x0, r.top() + r.height() * y0,
@@ -387,7 +396,6 @@ class Stage(QWidget):
                 edge.setAlphaF(a)
                 g.setColorAt(pos, edge)
             p.fillRect(r, g)
-
         p.setClipping(False)
         p.setPen(QPen(QColor(t["border"]), 1))
         p.setBrush(Qt.NoBrush)
@@ -402,6 +410,25 @@ class Stage(QWidget):
         hl.setColorAt(1, c)
         p.setPen(QPen(hl, 1))
         p.drawLine(QPointF(r.left() + 18, r.top()), QPointF(r.right() - 18, r.top()))
+        p.end()
+        return pm
+
+    def paintEvent(self, ev):
+        if self._static is None:
+            self._static = self._render_static()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setClipRect(ev.rect())
+        r, shape = self._shape()
+        p.save()
+        p.setClipPath(shape, Qt.IntersectClip)
+        p.fillRect(r, self._base_color())
+        if self._ambient is not None:
+            p.setOpacity(0.62 if theme.ThemeManager.get().theme.dark else 0.35)
+            p.drawPixmap(0, 0, self._ambient)
+            p.setOpacity(1.0)
+        p.restore()
+        p.drawPixmap(0, 0, self._static)
 
     def _paint_floor(self, p, r, dark):
         """A perspective grid fading toward the horizon behind the board."""

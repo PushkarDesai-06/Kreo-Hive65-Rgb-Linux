@@ -32,6 +32,7 @@ def _mix(a, b, t):
 
 class KeyboardView(QWidget):
     keyPressed = Signal(str, bool)   # key name, down
+    boardMoved = Signal()            # the board's rectangle changed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -58,6 +59,7 @@ class KeyboardView(QWidget):
 
     def set_glow(self, on):
         self.glow = on
+        self.boardMoved.emit()
         self.update()
 
     def ripple(self, name):
@@ -104,6 +106,7 @@ class KeyboardView(QWidget):
         self.order = [n for n, _c, _r in profile.keys_tuples]
         self.colors = {n: (0, 0, 0) for n in self.order}
         self.hover = self.pressed = None
+        self.boardMoved.emit()
         self.update()
 
     def set_frame(self, colors):
@@ -244,28 +247,8 @@ class KeyboardView(QWidget):
         p.setPen(QPen(QColor(t["case_edge"]), 1))
         p.drawRoundedRect(case, 0.36 * u, 0.36 * u)
 
-        # additive underglow so neighbouring LEDs blend like light does
-        p.save()
-        p.setClipRect(case.adjusted(2, 2, -2, -2))
-        p.setCompositionMode(QPainter.CompositionMode_Plus if dark
-                             else QPainter.CompositionMode_SourceOver)
-        p.setPen(Qt.NoPen)
-        for name, cap in self.caps.items():
-            r, g, b = self.colors.get(name, (0, 0, 0))
-            lvl = max(r, g, b) / 255.0
-            if lvl < 0.02 or not cap.lit or not self.glow:
-                continue
-            rect = self._cap_rect(cap, u, case)
-            rad = max(rect.width(), rect.height()) * 0.5 + u * 0.55
-            rg = QRadialGradient(rect.center(), rad)
-            c0 = QColor(r, g, b, int(150 if dark else 90))
-            c1 = QColor(r, g, b, 0)
-            rg.setColorAt(0.0, c0)
-            rg.setColorAt(0.55, QColor(r, g, b, int(55 if dark else 30)))
-            rg.setColorAt(1.0, c1)
-            p.setBrush(rg)
-            p.drawEllipse(rect.center(), rad, rad * (0.75 if cap.w > 1.5 else 1.0))
-        p.restore()
+        if self.glow:
+            self._paint_underglow(p, u, case, dark)
 
         cap_base = QColor(t["cap"])
         edge = QColor(t["cap_edge"])
@@ -342,6 +325,42 @@ class KeyboardView(QWidget):
 
         self._paint_ripples(p, u, case)
         self._paint_sweep(p, u, case)
+
+    def _paint_underglow(self, p, u, case, dark):
+        """Additive light under every key, so neighbouring LEDs blend like light
+        does. Drawn at half resolution: it is a blur, and that quarters its cost."""
+        scale = 0.5
+        layer = QImage(int(case.width() * scale) + 2, int(case.height() * scale) + 2,
+                       QImage.Format_ARGB32_Premultiplied)
+        layer.fill(Qt.transparent)
+        gp = QPainter(layer)
+        gp.setRenderHint(QPainter.Antialiasing)
+        gp.scale(scale, scale)
+        gp.translate(-case.topLeft())
+        gp.setCompositionMode(QPainter.CompositionMode_Plus if dark
+                              else QPainter.CompositionMode_SourceOver)
+        gp.setPen(Qt.NoPen)
+        for name, cap in self.caps.items():
+            r, g, b = self.colors.get(name, (0, 0, 0))
+            if max(r, g, b) < 5 or not cap.lit:
+                continue
+            rect = self._cap_rect(cap, u, case)
+            rad = max(rect.width(), rect.height()) * 0.5 + u * 0.55
+            rg = QRadialGradient(rect.center(), rad)
+            rg.setColorAt(0.0, QColor(r, g, b, 150 if dark else 90))
+            rg.setColorAt(0.55, QColor(r, g, b, 55 if dark else 30))
+            rg.setColorAt(1.0, QColor(r, g, b, 0))
+            gp.setBrush(rg)
+            gp.drawEllipse(rect.center(), rad, rad * (0.75 if cap.w > 1.5 else 1.0))
+        gp.end()
+        p.save()
+        p.setClipRect(case.adjusted(2, 2, -2, -2))
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setCompositionMode(QPainter.CompositionMode_Plus if dark
+                             else QPainter.CompositionMode_SourceOver)
+        p.drawImage(QRectF(case.left(), case.top(), layer.width() / scale, layer.height() / scale),
+                    layer)
+        p.restore()
 
     def _paint_sweep(self, p, u, case):
         if not self._sweep:
@@ -426,4 +445,5 @@ class KeyboardView(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self.boardMoved.emit()
         self.update()
