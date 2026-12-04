@@ -5,8 +5,8 @@ borders, one accent for state, no glows or gradients."""
 from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QFrame, QGraphicsOpacityEffect,
-                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect,
+                               QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from gui import icons, theme
@@ -396,83 +396,6 @@ def _paint_chip(p, r, hx, outline):
     p.drawRoundedRect(r, 3, 3)
 
 
-class ColorPopover(QFrame):
-    """Popup with preset chips, a hex field and the full color dialog."""
-
-    picked = Signal(str)
-
-    def __init__(self, anchor, value):
-        super().__init__(anchor.window(), Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.value = value
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 10, 10, 10)
-        lay.setSpacing(8)
-        grid = QGridLayout()
-        grid.setSpacing(4)
-        for i, hx in enumerate(PRESET_COLORS):
-            chip = ChipButton(hx, size=20)
-            chip.setCheckable(True)
-            chip.setChecked(hx == value)
-            set_tip(chip, f"#{hx}")
-            chip.clicked.connect(lambda _=False, h=hx: self._choose(h, close=True))
-            grid.addWidget(chip, i // 8, i % 8)
-        lay.addLayout(grid)
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.hex = QLineEdit("#" + value)
-        self.hex.setMaxLength(7)
-        self.hex.setFixedWidth(90)
-        self.hex.setFont(theme.mono_font(12))
-        set_tip(self.hex, "Hex color", "Type a color like #ff8800 and press Enter.")
-        self.hex.returnPressed.connect(self._from_hex)
-        row.addWidget(self.hex)
-        more = button("Custom…", size="sm", tip="Custom color", tip_body="Open the full color picker.")
-        more.clicked.connect(self._dialog)
-        row.addWidget(more, 1)
-        lay.addLayout(row)
-
-    def paintEvent(self, _ev):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(qc("border_strong"), 1))
-        p.setBrush(qc("surface"))
-        p.drawRoundedRect(r, 6, 6)
-
-    def _choose(self, hx, close=False):
-        self.value = hx
-        self.hex.setText("#" + hx)
-        self.picked.emit(hx)
-        if close:
-            self.close()
-
-    def _from_hex(self):
-        s = self.hex.text().strip().lstrip("#")
-        if len(s) == 6 and all(c in "0123456789abcdefABCDEF" for c in s):
-            self._choose(s.lower(), close=True)
-
-    def _dialog(self):
-        start = self.value
-        self.close()
-        dlg = QColorDialog(QColor("#" + start), self.parentWidget())
-        dlg.setOption(QColorDialog.DontUseNativeDialog, True)
-        dlg.setWindowTitle("Pick a color")
-        dlg.currentColorChanged.connect(lambda c: self.picked.emit(c.name()[1:]))
-        if dlg.exec():
-            self.picked.emit(dlg.selectedColor().name()[1:])
-        else:
-            self.picked.emit(start)
-
-    def popup_below(self, anchor):
-        self.adjustSize()
-        pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
-        pos.setY(pos.y() + 4)
-        self.move(pos)
-        self.show()
-
-
 class ChipButton(QAbstractButton):
     """A small square color chip; checked chips get an outline."""
 
@@ -539,6 +462,7 @@ class ColorSwatch(QPushButton):
         self.update()
 
     def _open(self):
+        from gui.widgets.color_picker import ColorPopover
         pop = ColorPopover(self, self._v)
         pop.picked.connect(self._picked)
         pop.popup_below(self)

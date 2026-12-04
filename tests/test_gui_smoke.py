@@ -234,6 +234,40 @@ class TestStudio(unittest.TestCase):
         self.win.open_palette()
         self.assertEqual(open_overlays(), [])
 
+    def test_color_picker(self):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+
+        from gui.widgets import color_picker
+        from gui.widgets.controls import ColorSwatch
+        sw = ColorSwatch("ff4242")
+        got = []
+        sw.colorChanged.connect(got.append)
+
+        def open_picker():
+            pop = color_picker.ColorPopover(sw, sw.value())
+            pop.picked.connect(sw._picked)
+            return pop
+        pop = open_picker()
+        pop.hex.setText("#00ff00")
+        pop._from_hex()
+        self.assertEqual([e.text() for e in pop.rgb], ["0", "255", "0"])
+        pop.close()
+        self.assertEqual(got, ["00ff00"])
+        self.assertEqual(color_picker.RECENT[0], "00ff00")
+
+        pop = open_picker()
+        pop.field.changed.emit(0.5, 0.5)
+        self.pump(0.1)
+        self.assertEqual(len(got), 2)
+        self.app.sendEvent(pop, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+        self.assertEqual(got[-1], "00ff00")
+        self.assertEqual(sw.value(), "00ff00")
+
+        pop = open_picker()
+        pop.close()
+        self.assertEqual(len(got), 3)
+
     def test_status_bar_follows_live(self):
         self.studio.select_mode("solid")
         self.assertTrue(self.studio.set_send(True))

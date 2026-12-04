@@ -454,7 +454,10 @@ in order, so `eqb` finds Equalizer Bars and `bg` finds Run in background.
 **Random effect** picks one for you.
 
 Single colors (like Solid Color or the two ends of Gradient) have a grid of
-common colors under them for one-click picks.
+common colors under them for one-click picks. Click a color's swatch for the full picker:
+drag in the color field and the hue strip (the keyboard follows as you drag),
+type an exact Hex or R G B value, or pick a preset or a recent color. Esc puts
+the original color back; click outside to keep the new one.
 
 For multicolor effects (the music visualizers and most typing effects), the
 **Gradient colors** row lets you pick the colors the gradient flows through.
