@@ -356,8 +356,13 @@ on a bass-heavy track it looks the best.
 
 If you'd rather click than type, Keyboard Studio shows every effect on a
 realistic on-screen copy of your keyboard. Pick an effect on the left, watch it
-run in the middle, and tune it with the controls underneath. Hover over any
-button, slider or key and a tooltip tells you what it does.
+run in the middle, and tune it in the inspector on the right. Hover over any
+button, slider or key and a tooltip tells you what it does, or press Ctrl+K and
+type what you want.
+
+| Command palette | Color picker | Light theme |
+| --- | --- | --- |
+| ![Command palette](docs/command-palette.png) | ![Color picker](docs/color-picker.png) | ![Paper Indigo theme](docs/light-theme.png) |
 
 ### Download it (AppImage)
 
@@ -423,31 +428,55 @@ git tag v1.0.0 && git push origin v1.0.0
 
 - **Left sidebar:** every effect, grouped into Static & Animated, Music
   Visualizer, Typing Effects and Screen Sync, plus your saved presets. Type in
-  the search box to filter.
-- **Center:** the keyboard preview, running live. Hover a key to see its exact
-  color. For typing effects, click keys on the preview or just type.
-- **Below the preview:** the adjustments for the selected effect. Changes apply
-  instantly. A dot next to a setting means you changed it from the default.
-  Double-click a slider to reset it, or type an exact number into the box next
-  to it. **Reset** puts the whole effect back to its defaults.
-- **Header:** pick your keyboard model and check whether it's connected. The Hive
-  65 and the Aula F75 share a USB id, so the app can't tell them apart; pick
-  yours once and it's remembered.
+  the filter box to narrow the list, or click a group's title to fold it away.
+  A green dot marks whatever is lighting the keyboard right now.
+- **Middle, the preview:** the keyboard, running live. Hover a key to see its
+  exact color; for typing effects, click keys on the preview or just type. The
+  small squares in the bottom right are the frame's main colors (click one to
+  copy its hex).
+- **Preview buttons** (top right): hide the key labels, turn off the light
+  bleed so each key's light stays close to it, take a **snapshot** (copied to the
+  clipboard and saved to `~/Pictures/Keyboard Studio/`), and **focus mode**
+  (F11), which hides everything but the keyboard. Esc brings it all back.
+- **Right, the inspector:** the selected effect's name and what it does, then
+  its settings in sections. Changes apply instantly. A setting you changed from
+  the default turns brighter and gets a small reset arrow that puts just that
+  one back. Double-click a slider to reset it, or type an exact number into the
+  box next to it; the tick on the track marks the default. **Reset** at the
+  bottom puts the whole effect back.
+- **Header:** search (Ctrl+K), your keyboard model, **Live** and **Run in
+  background**. The Hive 65 and the Aula F75 share a USB id, so the app can't
+  tell them apart; pick yours once and it's remembered.
+- **Status bar:** whether the keyboard is connected, and on the right whatever
+  is driving it (live preview, a background effect or a terminal command) with
+  a button to stop it.
+
+**Command palette (Ctrl+K):** type a few letters to jump to any effect or
+preset, switch theme or keyboard model, or run an action like going live,
+running in the background or taking a snapshot. Letters only need to appear
+in order, so `eqb` finds Equalizer Bars and `bg` finds Run in background.
+**Random effect** picks one for you.
+
+Single colors (like Solid Color or the two ends of Gradient) have a grid of
+common colors under them for one-click picks. Click a color's swatch for the full picker:
+drag in the color field and the hue strip (the keyboard follows as you drag),
+type an exact Hex or R G B value, or pick a preset or a recent color. Esc puts
+the original color back; click outside to keep the new one.
 
 For multicolor effects (the music visualizers and most typing effects), the
 **Gradient colors** row lets you pick the colors the gradient flows through.
 Use **+** and **−** to add or remove colors (2 to 6), and the reset arrow to go
-back to the built-in palette.
+back to the built-in palette. The bar underneath shows how they blend.
 
 The preview works with the keyboard unplugged, so you can try everything first.
 
 ### Lighting up the real keyboard
 
-- **Live on keyboard** (Ctrl+L) mirrors the preview on the board while you
-  experiment, so every slider move shows up on the keys.
+- **Live** (Ctrl+L) mirrors the preview on the board while you experiment, so
+  every slider move shows up on the keys. Its dot turns green while it's on.
 - **Run in background** (Ctrl+B) keeps the effect going after you close the
   app. It starts the command-line tool as a small background process with no
-  window. A **Stop** button appears in the header while it runs.
+  window. The status bar shows it while it runs, with a Stop button.
 - If the preview is live when you close the window, the app hands it to a
   background effect so your lighting doesn't drop. You can turn that off in
   Settings.
@@ -460,7 +489,7 @@ two effects never fight and flicker. From a terminal,
 
 ### Presets, commands and keybinds
 
-- **Save preset** (Ctrl+S) stores the effect with its current settings under
+- **Save preset** (Ctrl+S, at the bottom of the inspector) stores the effect with its current settings under
   Saved presets in the sidebar. Right-click a preset to rename, duplicate,
   delete, export it or run it in the background.
 - **Copy command** (the `>_` button) copies the exact terminal command for what
@@ -472,9 +501,10 @@ two effects never fight and flicker. From a terminal,
 
 ### Settings
 
-- **Themes:** seven ready-made looks (the default is near-black with a lemon
-  accent), or pick your own background and accent colors. Everything else adapts
-  to them.
+- **Themes:** nine ready-made looks (the default is Graphite, a neutral dark
+  gray with a blue accent; Paper Indigo is light), or pick your own background
+  and accent colors. Everything else adapts to them. You can also switch theme
+  from the command palette.
 - **Launch on login:** starts the app hidden in the system tray when you log in
   and turns your last background effect back on.
 - **Close to tray:** keep the app in the tray instead of quitting when you close
@@ -492,12 +522,18 @@ tray icon needs a tray in your bar (waybar's `tray` module, for example).
 
 | Shortcut | What it does                     |
 | -------- | -------------------------------- |
-| Ctrl+L   | toggle Live on keyboard          |
+| Ctrl+K   | command palette (also Ctrl+P)    |
+| Ctrl+L   | toggle Live                      |
 | Ctrl+B   | run the effect in the background |
 | Ctrl+S   | save the current setup as preset |
-| Ctrl+F   | search effects                   |
+| Ctrl+F   | filter the effect list           |
 | Ctrl+,   | open Settings                    |
+| F11      | focus mode (Esc to leave)        |
+| Ctrl+/   | show all shortcuts               |
 | ↑ / ↓    | move through the effect list     |
+
+None of them is a bare key, because typing effects listen to plain key presses
+in the window.
 
 ### When something's missing
 

@@ -65,33 +65,40 @@ class ThemeTile(QAbstractButton):
         self.pid, self.name, self.base, self.accent = pid, name, base, accent
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(134, 76)
+        self.setFixedSize(150, 70)
         set_tip(self, name, f"Background {base}, accent {accent}.")
 
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
-        p.setPen(QPen(qc("accent") if self.isChecked() else qc("border"), 2 if self.isChecked() else 1))
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        checked = self.isChecked()
+        p.setPen(QPen(qc("accent") if checked else (qc("border_strong") if self.underMouse() else qc("border")),
+                      1.5 if checked else 1))
         p.setBrush(qc("surface"))
-        p.drawRoundedRect(r, 10, 10)
-        sw = QRectF(r.left() + 8, r.top() + 8, r.width() - 16, 34)
+        p.drawRoundedRect(r, 6, 6)
+        sw = QRectF(r.left() + 6, r.top() + 6, r.width() - 12, 32)
         t = theme.Theme(self.base, self.accent).tokens()
         p.setPen(QPen(QColor(t["border"]), 1))
         p.setBrush(QColor(self.base))
-        p.drawRoundedRect(sw, 6, 6)
+        p.drawRoundedRect(sw, 3, 3)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(t["surface3"]))
-        p.drawRoundedRect(QRectF(sw.left() + 8, sw.top() + 9, 40, 6), 3, 3)
-        p.drawRoundedRect(QRectF(sw.left() + 8, sw.top() + 19, 28, 6), 3, 3)
+        p.drawRect(QRectF(sw.left() + 6, sw.top() + 8, 36, 4))
+        p.drawRect(QRectF(sw.left() + 6, sw.top() + 17, 24, 4))
         p.setBrush(QColor(self.accent))
-        p.drawRoundedRect(QRectF(sw.right() - 38, sw.top() + 10, 30, 14), 7, 7)
+        p.drawRoundedRect(QRectF(sw.right() - 30, sw.top() + 9, 24, 12), 2, 2)
         p.setPen(qc("fg"))
-        f = self.font()
-        f.setPixelSize(12)
-        f.setWeight(f.Weight.Medium)
+        f = theme.app_font(12)
         p.setFont(f)
-        p.drawText(QRectF(r.left() + 10, sw.bottom() + 4, r.width() - 20, 22), Qt.AlignVCenter, self.name)
+        p.drawText(QRectF(r.left() + 8, sw.bottom() + 2, r.width() - 16, r.bottom() - sw.bottom() - 2),
+                   Qt.AlignVCenter, self.name)
+
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
 
 
 class SettingsDialog(QDialog):
@@ -112,13 +119,11 @@ class SettingsDialog(QDialog):
         lay.setContentsMargins(24, 22, 24, 22)
         lay.setSpacing(16)
         lay.addWidget(label("Settings", "title"))
-        lay.addWidget(label("Make the app look the way you like and decide what happens "
-                            "when you log in or close the window.", "muted", wrap=True))
 
         # appearance
         card = Card("Appearance", "palette")
         grid = QGridLayout()
-        grid.setSpacing(10)
+        grid.setSpacing(8)
         self.tiles = []
         cur = settings["theme"]
         for i, (pid, name, base, accent) in enumerate(theme.PRESETS):
@@ -126,7 +131,8 @@ class SettingsDialog(QDialog):
             tile.setChecked(cur.get("preset") == pid)
             tile.clicked.connect(lambda _=False, t=tile: self._preset(t))
             self.tiles.append(tile)
-            grid.addWidget(tile, i // 4, i % 4)
+            grid.addWidget(tile, i // 3, i % 3)
+        grid.setColumnStretch(3, 1)
         card.body_layout.addLayout(grid)
         card.body_layout.addWidget(separator())
         self.base_sw = ColorSwatch(cur["base"].lstrip("#"))

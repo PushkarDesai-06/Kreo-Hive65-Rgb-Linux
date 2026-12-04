@@ -1,85 +1,107 @@
-"""Small line-icon set (24px grid, 2px strokes) rendered from inline SVG in any
-theme color. Kept in code so the app ships no image files."""
+"""The app's own icon set, drawn on a 16px grid with 1.25px strokes, square
+caps and mitred corners so they sit crisply next to 13px text. Rendered from
+inline SVG in any theme color; kept in code so the app ships no image files."""
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 _F = 'fill="currentColor" stroke="none"'
+_DIM = 'opacity=".45"'
 
 PATHS = {
-    "solid": '<rect x="4" y="4" width="16" height="16" rx="4"/>'
-             '<rect x="8" y="8" width="8" height="8" rx="2" ' + _F + '/>',
-    "gradient": '<rect x="3" y="5" width="18" height="14" rx="3"/>'
-                '<path d="M9 5v14" opacity=".35"/><path d="M15 5v14" opacity=".7"/>',
-    "rainbow": '<path d="M3 18a9 9 0 0 1 18 0"/><path d="M7 18a5 5 0 0 1 10 0"/>'
-               '<path d="M11 18a1 1 0 0 1 2 0"/>',
-    "wave": '<path d="M2 9c2.5-4 5-4 7.5 0s5 4 7.5 0 3-3 5-1"/>'
-            '<path d="M2 16c2.5-4 5-4 7.5 0s5 4 7.5 0 3-3 5-1" opacity=".55"/>',
-    "flux": '<circle cx="9" cy="10" r="5"/><circle cx="15" cy="10" r="5"/>'
-            '<circle cx="12" cy="15" r="5"/>',
-    "music": '<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>',
-    "bars": '<path d="M5 20v-7M10 20V5M15 20V9M20 20v-4"/>',
-    "blackhole": '<circle cx="12" cy="12" r="3" ' + _F + '/>'
-                 '<path d="M20 12a8 8 0 0 1-8 8M4 12a8 8 0 0 1 8-8"/>'
-                 '<path d="M17 7a7 7 0 0 0-5-2M7 17a7 7 0 0 0 5 2" opacity=".5"/>',
-    "ripple": '<circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="6" opacity=".7"/>'
-              '<circle cx="12" cy="12" r="10" opacity=".4"/>',
-    "split": '<path d="M12 4v16" opacity=".4"/><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/>',
-    "flow": '<path d="M3 8h11M3 12h15M3 16h8"/><path d="M17 5l4 3-4 3"/>',
-    "splash": '<circle cx="12" cy="12" r="3" ' + _F + '/><path d="M12 3v3M12 18v3M3 12h3'
-              'M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
-    "radio": '<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4'
-             'M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
-    "trail": '<path d="M3 19c3-6 6-2 8.5-6.5S16 6 20 6"/><circle cx="20" cy="6" r="1.6" ' + _F + '/>',
-    "flame": '<path d="M12 3c1 3.5 5.5 5.5 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.2 1-3.8 2.2-4.8 '
-             '0 2 1 3.3 2.3 3.3 0-3.2-1.2-5.6 1-9z"/>',
-    "drop": '<path d="M12 3s5.5 6.2 5.5 10.5a5.5 5.5 0 0 1-11 0C6.5 9.2 12 3 12 3z"/>',
-    "radar": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" opacity=".6"/>'
-             '<path d="M12 12l6-6"/>',
-    "matrix": '<path d="M6 4v7M6 15v2M12 4v2M12 10v10M18 4v9M18 17v3"/>',
-    "crosshair": '<circle cx="12" cy="12" r="8"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
-    "sparkle": '<path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/>'
-               '<path d="M19 15v5M16.5 17.5h5"/>',
-    "eraser": '<path d="M8 21h12"/><path d="M5.6 14.4l7.6-7.6a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8'
-              'L12 18H9.2z"/><path d="M9 11l4.5 4.5" opacity=".5"/>',
-    "monitor": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
-    "keyboard": '<rect x="2" y="6" width="20" height="12" rx="2.5"/>'
-                '<path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
-    "star": '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
-    "play": '<path d="M7 4.5l12 7.5-12 7.5z" ' + _F + '/>',
-    "stop": '<rect x="6" y="6" width="12" height="12" rx="2" ' + _F + '/>',
-    "more": '<circle cx="5" cy="12" r="1.3" ' + _F + '/><circle cx="12" cy="12" r="1.3" ' + _F + '/>'
-            '<circle cx="19" cy="12" r="1.3" ' + _F + '/>',
-    "sliders": '<path d="M4 6h9M18 6h2M4 12h3M11 12h9M4 18h11M19 18h1"/>'
-               '<circle cx="15.5" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/>'
-               '<circle cx="17" cy="18" r="2.2"/>',
-    "copy": '<rect x="8" y="8" width="12" height="12" rx="2"/>'
-            '<path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
-    "terminal": '<path d="M4 17l6-5-6-5M12 19h8"/>',
-    "download": '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
-    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8h.01"/>',
-    "alert": '<path d="M10.3 4l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0z"/>'
-             '<path d="M12 9v4M12 17h.01"/>',
-    "x": '<path d="M6 6l12 12M18 6L6 18"/>',
-    "check": '<path d="M5 12.5l4.5 4.5L19 7"/>',
-    "reset": '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/>',
-    "bookmark": '<path d="M6 3h12v18l-6-4-6 4z"/><path d="M12 7v6M9 10h6"/>',
-    "search": '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
-    "plus": '<path d="M12 5v14M5 12h14"/>',
-    "minus": '<path d="M5 12h14"/>',
-    "chevron-down": '<path d="M6 9l6 6 6-6"/>',
-    "chevron-right": '<path d="M9 6l6 6-6 6"/>',
-    "zap": '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
-    "power": '<path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>',
-    "pencil": '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
-    "trash": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
-    "palette": '<path d="M12 21a9 9 0 1 1 9-9c0 2.5-2 3.5-4 3.5h-2a2 2 0 0 0-1.5 3.3c.6.8.2 2.2-1.5 2.2z"/>'
-               '<circle cx="7.5" cy="11" r="1.2" ' + _F + '/><circle cx="10" cy="7" r="1.2" ' + _F + '/>'
-               '<circle cx="15" cy="7.5" r="1.2" ' + _F + '/>',
-    "rocket": '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2"/><path d="M9 15l-3-3c2-6 7-9 14-9 '
-              '0 7-3 12-9 14z"/><circle cx="15" cy="9" r="1.6"/>',
-    "plug": '<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',
-    "external": '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    # -- effects --------------------------------------------------------------
+    "solid": '<rect x="2.5" y="2.5" width="11" height="11"/>'
+             '<rect x="5" y="5" width="6" height="6" ' + _F + '/>',
+    "gradient": '<rect x="2.5" y="2.5" width="11" height="11"/>'
+                '<rect x="5" y="5" width="2" height="6" ' + _F + ' opacity=".3"/>'
+                '<rect x="7" y="5" width="2" height="6" ' + _F + ' opacity=".6"/>'
+                '<rect x="9" y="5" width="2" height="6" ' + _F + '/>',
+    "rainbow": '<path d="M2.5 12.5a5.5 5.5 0 0 1 11 0"/><path d="M5 12.5a3 3 0 0 1 6 0" ' + _DIM + '/>'
+               '<path d="M1.5 12.5h13"/>',
+    "wave": '<path d="M1.5 8c1.6-4 3.4-4 5 0s3.4 4 5 0c.7-1.8 1.6-2.7 3-2.7"/>',
+    "flux": '<circle cx="6" cy="6.5" r="4"/><circle cx="10" cy="9.5" r="4" ' + _DIM + '/>',
+    "music": '<path d="M3 6.5v3M5.5 4.5v7M8 2.5v11M10.5 5v6M13 7v2"/>',
+    "bars": '<path d="M1.5 13.5h13"/><path d="M3.5 13v-4M6.5 13V4M9.5 13V7M12.5 13v-2.5"/>',
+    "blackhole": '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2" ' + _F + '/>',
+    "ripple": '<circle cx="8" cy="8" r="1.5" ' + _F + '/><circle cx="8" cy="8" r="4"/>'
+              '<circle cx="8" cy="8" r="6.5" ' + _DIM + '/>',
+    "split": '<path d="M8 2v12" ' + _DIM + '/><path d="M5.5 5L2.5 8l3 3M10.5 5l3 3-3 3"/>',
+    "flow": '<path d="M1.5 5h8M1.5 8h11M1.5 11h6"/><path d="M11 3.5l2.5 1.5L11 6.5"/>',
+    "splash": '<rect x="6.5" y="6.5" width="3" height="3" ' + _F + '/>'
+              '<path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8'
+              'M3.4 12.6l1.8-1.8M10.8 5.2l1.8-1.8"/>',
+    "radio": '<circle cx="8" cy="8" r="1.25" ' + _F + '/>'
+             '<path d="M10.8 5.2a4 4 0 0 1 0 5.6M5.2 10.8a4 4 0 0 1 0-5.6"/>'
+             '<path d="M12.9 3.1a7 7 0 0 1 0 9.8M3.1 12.9a7 7 0 0 1 0-9.8" ' + _DIM + '/>',
+    "trail": '<rect x="2" y="11" width="2" height="2" ' + _F + ' opacity=".3"/>'
+             '<rect x="5.5" y="8.5" width="2" height="2" ' + _F + ' opacity=".55"/>'
+             '<rect x="9" y="6" width="2" height="2" ' + _F + ' opacity=".8"/>'
+             '<rect x="12" y="2.5" width="2.5" height="2.5" ' + _F + '/>',
+    "flame": '<path d="M8 1.5c.5 2.5 4.5 4 4.5 8a4.5 4.5 0 0 1-9 0c0-1.8.8-3 1.8-3.8 0 1.6.8 2.6 1.8 2.6'
+             ' 0-2.6-.9-4.5.9-6.8z"/>',
+    "drop": '<path d="M8 1.8l3.6 5a4.4 4.4 0 1 1-7.2 0z"/>',
+    "radar": '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3" ' + _DIM + '/>'
+             '<path d="M8 8l4.2-4.2"/>',
+    "matrix": '<path d="M3.5 1.5v6M8 1.5v9M12.5 1.5v3.5" ' + _DIM + '/>'
+              '<rect x="2.5" y="8.5" width="2" height="2" ' + _F + '/>'
+              '<rect x="7" y="11.5" width="2" height="2" ' + _F + '/>'
+              '<rect x="11.5" y="6" width="2" height="2" ' + _F + '/>',
+    "crosshair": '<circle cx="8" cy="8" r="4.5"/><path d="M8 1v4M8 11v4M1 8h4M11 8h4"/>',
+    "sparkle": '<path d="M8 1.5l1.4 5.1 5.1 1.4-5.1 1.4L8 14.5 6.6 9.4 1.5 8l5.1-1.4z"/>',
+    "eraser": '<path d="M2 14h12" ' + _DIM + '/><path d="M5.5 12.5L2.8 9.8l6.4-6.4 4.4 4.4-4.7 4.7z"/>'
+              '<path d="M6.5 6.1l3.9 3.9"/>',
+    "monitor": '<rect x="1.5" y="2.5" width="13" height="8.5"/><path d="M5 14h6M8 11v3"/>',
+
+    # -- interface --------------------------------------------------------------
+    "keyboard": '<rect x="1.5" y="4" width="13" height="8"/>'
+                '<path d="M4 6.5h1M7.5 6.5h1M11 6.5h1M5 9.5h6"/>',
+    "star": '<path d="M8 1.8l1.9 4 4.3.5-3.2 2.9.9 4.3L8 11.3l-3.9 2.2.9-4.3L1.8 6.3l4.3-.5z"/>',
+    "play": '<path d="M4.5 3v10l8-5z" ' + _F + '/>',
+    "stop": '<rect x="4" y="4" width="8" height="8" ' + _F + '/>',
+    "more": '<rect x="2.5" y="7.25" width="1.5" height="1.5" ' + _F + '/>'
+            '<rect x="7.25" y="7.25" width="1.5" height="1.5" ' + _F + '/>'
+            '<rect x="12" y="7.25" width="1.5" height="1.5" ' + _F + '/>',
+    "sliders": '<path d="M1.5 4.5h3M8.5 4.5h6M1.5 11.5h7M12.5 11.5h2"/>'
+               '<rect x="4.5" y="2.5" width="4" height="4"/><rect x="8.5" y="9.5" width="4" height="4"/>',
+    "copy": '<rect x="5.5" y="5.5" width="8" height="8"/><path d="M10.5 5.5v-3h-8v8h3"/>',
+    "terminal": '<rect x="1.5" y="2.5" width="13" height="11"/><path d="M4.5 6l2 2-2 2M8.5 10.5h3"/>',
+    "download": '<path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11"/>',
+    "info": '<circle cx="8" cy="8" r="6.5"/><path d="M8 7v4.5M8 4.5v1"/>',
+    "alert": '<path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3.5M8 11.5v1"/>',
+    "x": '<path d="M4 4l8 8M12 4l-8 8"/>',
+    "check": '<path d="M3 8.5l3.2 3.2L13 4.8"/>',
+    "reset": '<path d="M3.2 6A5.5 5.5 0 1 1 2.5 8.5"/><path d="M2.5 2.5V6.5h4"/>',
+    "bookmark": '<path d="M4 2.5h8v11L8 10.5l-4 3z"/>',
+    "search": '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+    "plus": '<path d="M8 3v10M3 8h10"/>',
+    "minus": '<path d="M3 8h10"/>',
+    "chevron-down": '<path d="M4 6l4 4 4-4"/>',
+    "chevron-right": '<path d="M6 4l4 4-4 4"/>',
+    "zap": '<path d="M9 1.5L3.5 9h4L7 14.5 12.5 7h-4z"/>',
+    "power": '<path d="M8 1.5v6"/><path d="M4.6 3.9a5.5 5.5 0 1 0 6.8 0"/>',
+    "pencil": '<path d="M2.5 13.5l.6-3L10.5 3l2.5 2.5-7.5 7.4z"/><path d="M9 4.5l2.5 2.5"/>',
+    "trash": '<path d="M2 4h12M6 4V2h4v2M3.5 4l.8 10h7.4l.8-10M6.5 6.5v5M9.5 6.5v5"/>',
+    "palette": '<rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5" ' + _F + '/>'
+               '<rect x="2" y="9" width="5" height="5" ' + _F + ' opacity=".45"/>'
+               '<rect x="9" y="9" width="5" height="5"/>',
+    "rocket": '<path d="M9.5 2.5h4v4L8 12 4 8z"/><path d="M5.5 9.5L2 13M4 6.5H2L3.5 5M9.5 12v2l1.5-1.5"/>',
+    "plug": '<path d="M5.5 1.5v3M10.5 1.5v3M3.5 4.5h9V8a4.5 4.5 0 0 1-9 0zM8 12.5v2"/>',
+    "external": '<path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11 9.5v4H2.5V5h4"/>',
+    "type": '<path d="M3 4.5v-2h10v2M8 2.5v11M5.5 13.5h5"/>',
+    "sun": '<circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1'
+           'M3 13l1-1M12 4l1-1"/>',
+    "camera": '<path d="M1.5 4.5h3l1.5-2h4l1.5 2h3v9h-13z"/><circle cx="8" cy="8.5" r="2.5"/>',
+    "maximize": '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>',
+    "minimize": '<path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/>',
+    "command": '<rect x="5.5" y="5.5" width="5" height="5"/>'
+               '<path d="M5.5 5.5H4a1.5 1.5 0 1 1 1.5-1.5zM10.5 5.5V4A1.5 1.5 0 1 1 12 5.5z'
+               'M10.5 10.5H12A1.5 1.5 0 1 1 10.5 12zM5.5 10.5V12A1.5 1.5 0 1 1 4 10.5z"/>',
+    "help": '<circle cx="8" cy="8" r="6.5"/><path d="M6 6.2a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.3v.4'
+            'M8 11.5v1"/>',
+    "broadcast": '<circle cx="8" cy="8" r="1.5" ' + _F + '/>'
+                 '<path d="M5.2 5.2a4 4 0 0 0 0 5.6M10.8 5.2a4 4 0 0 1 0 5.6"/>',
+    "layers": '<path d="M8 2l6.5 3.5L8 9 1.5 5.5z"/><path d="M1.5 9L8 12.5 14.5 9" ' + _DIM + '/>',
+    "dot": '<circle cx="8" cy="8" r="3" ' + _F + '/>',
 }
 
 _cache = {}
@@ -87,9 +109,9 @@ _cache = {}
 
 def svg(name, color):
     body = PATHS[name].replace("currentColor", color)
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
-            f'stroke="{color}" stroke-width="2" stroke-linecap="round" '
-            f'stroke-linejoin="round">{body}</svg>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" '
+            f'stroke="{color}" stroke-width="1.25" stroke-linecap="square" '
+            f'stroke-linejoin="miter">{body}</svg>')
 
 
 def pixmap(name, color, size=16):
