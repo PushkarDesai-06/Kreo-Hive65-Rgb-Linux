@@ -183,6 +183,45 @@ class TestStudio(unittest.TestCase):
         self.assertTrue(self.pump(2.0, lambda: self.studio.engine.latest[2][idx] != (0, 0, 0)))
         self.win.keyboard.keyPressed.emit("f", False)
 
+    def test_fuzzy_ranking(self):
+        from gui.widgets.palette import Command, fuzzy, rank
+        self.assertIsNone(fuzzy("xyz", "Equalizer Bars"))
+        cmds = [Command(t, "g", None) for t in ("Bass Ripple", "Equalizer Bars", "Run in background")]
+        self.assertEqual(rank(cmds, "eqb")[0].title, "Equalizer Bars")
+        self.assertEqual(rank(cmds, "bg")[0].title, "Run in background")
+        self.assertEqual(len(rank(cmds, "")), 3)
+
+    def test_command_palette_runs_commands(self):
+        self.studio.select_mode("flux")
+        self.win.open_palette()
+        pal = self.win.palette
+        self.pump(0.3)
+        self.assertTrue(pal.isVisible())
+        pal.input.setText("eqb")
+        self.assertEqual(pal.list.current_command().title, "Equalizer Bars")
+        pal._run(pal.list.current_command())
+        self.assertEqual(self.studio.mode.id, "music-bars")
+        self.studio.select_mode("flux")
+
+    def test_focus_mode_and_overlays(self):
+        self.win.toggle_focus()
+        self.assertFalse(self.win.sidebar.isVisible())
+        self.assertFalse(self.win.panel_scroll.isVisible())
+        self.win.toggle_focus()
+        self.assertTrue(self.win.sidebar.isVisible())
+        self.win.show_shortcuts()
+        self.pump(0.1)
+        self.assertFalse(self.win.stage.snapshot().isNull())
+
+    def test_now_playing_follows_live(self):
+        self.studio.select_mode("solid")
+        self.assertTrue(self.studio.set_send(True))
+        self.assertTrue(self.win.sidebar.now_playing.isVisible())
+        self.assertEqual(self.win.sidebar.now_playing.name.text(), "Solid Color")
+        self.win.sidebar.now_playing.action.click()
+        self.assertFalse(self.studio.send)
+        self.assertFalse(self.win.sidebar.now_playing.isVisible())
+
     def test_profile_switch(self):
         self.studio.set_profile("aulaf75")
         self.assertEqual(self.win.keyboard.profile.id, "aulaf75")

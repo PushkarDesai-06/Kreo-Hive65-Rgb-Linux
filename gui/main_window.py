@@ -3,6 +3,7 @@ preview in the center and the selected effect's adjustments below it. The
 header holds the command bar, the keyboard model, connection status, the
 live-on-keyboard toggle and the background controls."""
 import os
+import random
 import time
 
 from PySide6.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
@@ -18,6 +19,7 @@ from gui.widgets.controls import (Badge, Banner, CommandButton, LiveToggle, Toas
 from gui.widgets.dialogs import (INPUT_CMD, ExportDialog, NameDialog, SettingsDialog,
                                  copy_text)
 from gui.widgets.motion import fade_in
+from gui.widgets.palette import Command, CommandPalette, ShortcutSheet
 from gui.widgets.param_panel import ParamPanel
 from gui.widgets.sidebar import Sidebar
 from gui.widgets.stage import Stage
@@ -233,6 +235,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_settings)
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_palette)
         QShortcut(QKeySequence("Ctrl+P"), self, activated=self.open_palette)
+        QShortcut(QKeySequence("Ctrl+/"), self, activated=self.show_shortcuts)
         QShortcut(QKeySequence("F11"), self, activated=self.toggle_focus)
         QShortcut(QKeySequence("Escape"), self, activated=lambda: self.focus_mode and self.toggle_focus())
         set_tip(self.run_btn, "Run in background (Ctrl+B)",
@@ -526,11 +529,65 @@ class MainWindow(QMainWindow):
         fade_in(self.stage, 280)
 
     def show_shortcuts(self):
-        self.toast("Shortcuts: Ctrl+K palette, Ctrl+L live, Ctrl+B background, F11 focus.", "info")
+        ShortcutSheet(self.centralWidget()).open()
 
     def open_palette(self):
-        self.sidebar.search.setFocus()
-        self.sidebar.search.selectAll()
+        self.palette = CommandPalette(self.centralWidget(), self._commands())
+        self.palette.open()
+
+    def _surprise(self):
+        choices = [m for m in catalog.MODES if m.id not in (self.studio.mode.id, "screen")]
+        mode = random.choice(choices)
+        self.studio.select_mode(mode.id)
+        self.toast(f"Surprise: {mode.label}.", "info")
+
+    def _commands(self):
+        s, cmds = self.studio, []
+        groups = dict(catalog.GROUPS)
+        running = s.runner.owner is not None and s.runner.owner.get("kind") in ("runner", "cli")
+        live = "Turn off live on keyboard" if s.send else "Go live on keyboard"
+        actions = [
+            (live, "broadcast", "Ctrl+L", "mirror physical", self.live_switch.toggle),
+            ("Run in background", "play", "Ctrl+B", "keep apply start", lambda: s.run_in_background()),
+            ("Surprise me", "sparkle", "", "random shuffle", self._surprise),
+            ("Save as preset…", "bookmark", "Ctrl+S", "favorite", self._save_preset),
+            ("Reset all settings", "reset", "", "defaults", s.reset_values),
+            ("Copy terminal command", "terminal", "", "cli shell", self._copy_command),
+            ("Export toggle script…", "download", "", "bash script", lambda: self.export_script()),
+            ("Take a snapshot", "camera", "", "screenshot picture png", self.snapshot),
+            ("Leave focus mode" if self.focus_mode else "Focus mode", "maximize", "F11",
+             "fullscreen present", self.toggle_focus),
+            ("Show key labels" if not self.stage.legends_btn.isChecked() else "Hide key labels",
+             "type", "", "legends letters", self.stage.legends_btn.toggle),
+            ("Turn glow on" if not self.stage.glow_btn.isChecked() else "Turn glow off",
+             "sun", "", "reflection ambient", self.stage.glow_btn.toggle),
+            ("Settings", "sliders", "Ctrl+,", "preferences options", self.open_settings),
+            ("Keyboard shortcuts", "help", "Ctrl+/", "keys hotkeys", self.show_shortcuts),
+        ]
+        if running:
+            actions.insert(2, (f"Stop {s.owner_label(s.runner.owner) or 'background lighting'}",
+                               "stop", "", "kill off", s.stop_background))
+        for title, ic, sc, kw, fn in actions:
+            cmds.append(Command(title, "Actions", fn, ic, shortcut=sc, keywords=kw))
+        for m in catalog.MODES:
+            cmds.append(Command(m.label, "Effects", lambda mid=m.id: s.select_mode(mid), m.icon,
+                                subtitle=groups[m.group], keywords=m.description))
+        for pr in s.presets():
+            mode = catalog.BY_ID.get(pr["mode"])
+            if mode is not None:
+                cmds.append(Command(pr["name"], "Presets", lambda pid=pr["id"]: s.apply_preset(pid),
+                                    "star", subtitle=mode.label))
+        for pid, name, base, accent in theme.PRESETS:
+            cmds.append(Command(f"Theme: {name}", "Themes",
+                                lambda a=(pid, base, accent): self._set_theme(*a),
+                                subtitle=f"{base} · {accent}", keywords="appearance color",
+                                swatch=(base, accent)))
+        for p in hardware.usable_profiles():
+            cmds.append(Command(f"Keyboard: {p.name.split(' (')[0]}", "Keyboard",
+                                lambda pid=p.id: s.set_profile(pid), "keyboard",
+                                subtitle="current" if p.id == s.profile.id else "",
+                                keywords="model layout profile"))
+        return cmds
 
     def export_script(self, title=None, mode=None, values=None):
         title = title or self.studio.mode.label
