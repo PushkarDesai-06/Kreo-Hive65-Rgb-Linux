@@ -4,7 +4,7 @@ inspector sections and a few button helpers. Everything is flat: hairline
 borders, one accent for state, no glows or gradients."""
 from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QFrame, QGraphicsOpacityEffect,
                                QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -814,58 +814,47 @@ class Section(QWidget):
 
 
 # ------------------------------------------------------------- live toggle --
-class LiveToggle(QAbstractButton):
+def _dot_icon(on):
+    pm = QPixmap(32, 32)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    if on:
+        p.setPen(Qt.NoPen)
+        p.setBrush(qc("success"))
+    else:
+        p.setPen(QPen(qc("subtle"), 1.2))
+        p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QPointF(8, 8), 3.5, 3.5)
+    p.end()
+    return QIcon(pm)
+
+
+class LiveToggle(QPushButton):
     """The "Live" button: when on, the physical board mirrors the preview.
-    A dot shows the state; the button reads as pressed while live."""
+    A styled push button (so it sizes and renders like its neighbours) with a
+    dot that turns green while live."""
 
     def __init__(self, text="Live", parent=None):
-        super().__init__(parent)
+        super().__init__(text, parent)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self._text = text
-
-    def sizeHint(self):
-        return QSize(QFontMetrics(_font(13, QFont.Medium)).horizontalAdvance(self._text) + 34, 26)
-
-    def minimumSizeHint(self):
-        return self.sizeHint()
+        self.setProperty("variant", "live")
+        self.setIconSize(QSize(16, 16))
+        self.toggled.connect(self._refresh)
+        theme.ThemeManager.get().changed.connect(self._refresh)
+        self._refresh()
 
     def set_text(self, text):
-        if text != self._text:
-            self._text = text
-            self.updateGeometry()
-            self.update()
+        self.setText(text)
 
-    def enterEvent(self, e):
-        self.update()
+    def setChecked(self, on):
+        super().setChecked(on)
+        self._refresh()
 
-    def leaveEvent(self, e):
-        self.update()
-
-    def paintEvent(self, _ev):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        on = self.isChecked()
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        r.setHeight(26)
-        r.moveTop((self.height() - 26) / 2 + 0.5)
-        hot = self.underMouse()
-        if self.hasFocus():
-            edge = qc("ring")
-        elif on:
-            edge = qc("success", 0.55)
-        else:
-            edge = qc("border_strong") if hot else qc("border")
-        p.setPen(QPen(edge, 1))
-        p.setBrush(qc("success", 0.12) if on else (qc("surface2") if hot else qc("surface")))
-        p.drawRoundedRect(r, 5, 5)
-        p.setPen(Qt.NoPen if on else QPen(qc("subtle"), 1.2))
-        p.setBrush(qc("success") if on else Qt.NoBrush)
-        p.drawEllipse(QPointF(r.left() + 14, r.center().y()), 3.5, 3.5)
-        p.setFont(_font(13, QFont.Medium))
-        p.setPen(qc("fg"))
-        p.drawText(r.adjusted(25, 0, 0, 0), Qt.AlignVCenter, self._text)
+    def _refresh(self, *_):
+        self.setIcon(_dot_icon(self.isChecked()))
 
 
 # ----------------------------------------------------------- command button --

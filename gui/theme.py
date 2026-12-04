@@ -192,6 +192,11 @@ QPushButton[variant="ghost"]:checked, QPushButton[variant="glass"]:checked {{
 QPushButton[variant="danger"] {{ color: {t['danger']}; }}
 QPushButton[variant="danger"]:hover {{ background: {rgba(t['danger'], 0.12)}; border-color: {rgba(t['danger'], 0.4)}; }}
 QPushButton[size="sm"] {{ min-height: 24px; padding: 0 8px; font-size: 12px; }}
+QPushButton[variant="live"] {{ padding: 0 10px 0 6px; }}
+QPushButton[variant="live"]:checked {{
+    background: {rgba(t['success'], 0.12)}; border-color: {rgba(t['success'], 0.55)};
+}}
+QPushButton[variant="live"]:checked:hover {{ background: {rgba(t['success'], 0.18)}; }}
 QPushButton[size="xs"] {{ min-height: 18px; max-height: 18px; padding: 0 6px; font-size: 12px; border-radius: 3px; }}
 QPushButton[size="icon"] {{ min-height: 26px; max-height: 26px; min-width: 26px; max-width: 26px; padding: 0; }}
 QPushButton::menu-indicator {{ width: 0; image: none; }}
