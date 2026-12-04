@@ -1,14 +1,14 @@
 """Adjustments for the selected effect, built from its param schema: sliders,
 switches, segmented choices, color pickers and device selects, grouped into
 cards. Emits the full value dict on every change so the preview updates live."""
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDoubleValidator
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QDoubleValidator, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from color import COLORFUL_PALETTE
 from gui import sources, theme
 from gui.widgets.controls import (Card, ColorSwatch, Segmented, Slider, Switch, button,
-                                  label)
+                                  label, qc)
 from gui.widgets.tooltip import set_tip
 
 GROUPS = (
@@ -34,6 +34,27 @@ def _fmt(prm, v):
     return f"{v:.{d}f}"
 
 
+class GradientBar(QWidget):
+    """A strip showing how a list of colors blends, so a palette reads at a glance."""
+
+    def __init__(self, colors, parent=None):
+        super().__init__(parent)
+        self.colors = colors
+        self.setFixedHeight(14)
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        n = max(1, len(self.colors) - 1)
+        for i, hx in enumerate(self.colors):
+            g.setColorAt(i / n, QColor("#" + hx))
+        p.setPen(QPen(qc("border_strong"), 1))
+        p.setBrush(g)
+        p.drawRoundedRect(r, 7, 7)
+
+
 class ParamPanel(QWidget):
     changed = Signal(dict)
 
@@ -45,6 +66,8 @@ class ParamPanel(QWidget):
         self._cols = 0
         self._adv_open = False
         self._labels = {}
+        self._resets = {}
+        self._bars = {}
         # independent columns (a grid would force cards side by side to share row heights)
         self.columns = QHBoxLayout(self)
         self.columns.setContentsMargins(0, 0, 0, 0)
@@ -79,6 +102,8 @@ class ParamPanel(QWidget):
             c.deleteLater()
         self._cards = []
         self._labels = {}
+        self._resets = {}
+        self._bars = {}
         params = self.mode.user_params(self.values)
         if not params:
             card = Card()
@@ -136,6 +161,7 @@ class ParamPanel(QWidget):
         head = QHBoxLayout()
         head.setSpacing(6)
         head.addWidget(self._label(prm, modified))
+        head.addWidget(self._reset_btn(prm, modified))
         head.addStretch(1)
         lay.addLayout(head)
         if prm.kind == "bool":
@@ -151,6 +177,8 @@ class ParamPanel(QWidget):
             head.addWidget(sw)
         elif prm.kind == "colors":
             head.addLayout(self._colors(prm, v))
+            bar = self._bars[prm.name] = GradientBar(self._color_list(prm, v))
+            lay.addWidget(bar)
         elif prm.kind == "choice":
             items = list(zip(prm.choices, prm.labels or [str(c) for c in prm.choices]))
             if len(items) <= 4:
@@ -183,6 +211,16 @@ class ParamPanel(QWidget):
         self._labels[prm.name] = (lbl, prm)
         return lbl
 
+    def _reset_btn(self, prm, modified):
+        b = button(icon="reset", variant="ghost", size="icon", tip=f"Reset {prm.label.lower()}",
+                   tip_body="Put this setting back to its default.")
+        b.setFixedSize(24, 24)
+        b.setIconSize(b.iconSize() * 0.8)
+        b.setVisible(modified)
+        b.clicked.connect(lambda _=False, n=prm.name, d=prm.default: self._set(n, d, rebuild=True))
+        self._resets[prm.name] = b
+        return b
+
     def _combo(self, prm, items, v):
         cb = QComboBox()
         cb.setCursor(Qt.PointingHandCursor)
@@ -201,6 +239,7 @@ class ParamPanel(QWidget):
         head = QHBoxLayout()
         head.setSpacing(6)
         head.addWidget(self._label(prm, modified))
+        head.addWidget(self._reset_btn(prm, modified))
         head.addStretch(1)
         edit = QLineEdit(_fmt(prm, v))
         edit.setProperty("role", "value")
@@ -213,7 +252,7 @@ class ParamPanel(QWidget):
             head.addWidget(label(prm.unit, "small"))
         lay.addLayout(head)
         step = prm.step or (1 if prm.kind == "int" else (prm.max - prm.min) / 100)
-        sl = Slider(prm.min, prm.max, step, v if v is not None else prm.min)
+        sl = Slider(prm.min, prm.max, step, v if v is not None else prm.min, default=prm.default)
         set_tip(sl, prm.label, prm.tooltip + " Double-click to reset.", self._hint(prm))
         lay.addWidget(sl)
 
@@ -244,22 +283,28 @@ class ParamPanel(QWidget):
         edit.editingFinished.connect(from_edit)
         return w
 
+    def _color_list(self, prm, v):
+        if prm.count_from:
+            n = int(self.values.get(prm.count_from, 3))
+            return ((v.split(",") if v else []) + PALETTE_HEX)[:n]
+        return v.split(",") if v else list(PALETTE_HEX)
+
     def _colors(self, prm, v):
         """Swatch row for a color list. With count_from (flux) the count follows
         another param; otherwise (gradient palettes) colors can be added and removed."""
         row = QHBoxLayout()
-        row.setSpacing(6)
-        if prm.count_from:
-            n = int(self.values.get(prm.count_from, 3))
-            cur = ((v.split(",") if v else []) + PALETTE_HEX)[:n]
-        else:
-            cur = v.split(",") if v else list(PALETTE_HEX)
+        row.setSpacing(2)
+        cur = self._color_list(prm, v)
         for i, hx in enumerate(cur):
             sw = ColorSwatch(hx, compact=True)
             set_tip(sw, f"{prm.label}: color {i + 1}", prm.tooltip, self._hint(prm))
 
             def picked(new, i=i, cur=cur, name=prm.name):
                 cur[i] = new
+                bar = self._bars.get(name)
+                if bar is not None:
+                    bar.colors = list(cur)
+                    bar.update()
                 self._set(name, ",".join(cur))
             sw.colorChanged.connect(picked)
             row.addWidget(sw)
@@ -280,12 +325,6 @@ class ParamPanel(QWidget):
                 add.clicked.connect(lambda _=False, cur=cur, name=prm.name, c=nxt: self._set(
                     name, ",".join(cur + [c]), rebuild=True))
                 row.addWidget(add)
-        if v:
-            rb = button(icon="reset", variant="ghost", size="icon",
-                        tip="Use the default colors", tip_body="Go back to the built-in palette.")
-            rb.setFixedSize(30, 30)
-            rb.clicked.connect(lambda _=False, name=prm.name: self._set(name, None, rebuild=True))
-            row.addWidget(rb)
         return row
 
     # -- changes --------------------------------------------------------------
@@ -304,3 +343,5 @@ class ParamPanel(QWidget):
         elif name in self._labels:
             lbl, prm = self._labels[name]
             lbl.setText(self._label_text(prm, value != prm.default))
+            if name in self._resets:
+                self._resets[name].setVisible(value != prm.default)

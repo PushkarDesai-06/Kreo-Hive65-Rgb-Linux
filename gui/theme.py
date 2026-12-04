@@ -4,6 +4,7 @@ A theme is two colors: a base (the window background) and an accent. Every
 other token (surfaces, borders, text, muted text, focus ring) is mixed from the
 base and a foreground picked for contrast, so any base/accent pair stays a
 coherent monochrome UI with a single accent, shadcn style."""
+import colorsys
 import os
 from dataclasses import dataclass
 
@@ -22,6 +23,10 @@ PRESETS = (
     ("stone-orange", "Stone Orange", "#0c0a09", "#f97316"),
     ("neutral-rose", "Neutral Rose", "#0a0a0a", "#f43f5e"),
     ("graphite-violet", "Graphite Violet", "#111113", "#a78bfa"),
+    ("aurora", "Aurora", "#070b12", "#5eead4"),
+    ("synthwave", "Synthwave", "#0e0918", "#ff4fd8"),
+    ("ember", "Ember", "#0d0806", "#ff7a45"),
+    ("phosphor", "Phosphor", "#050906", "#4ade80"),
     ("paper-indigo", "Paper Indigo", "#ffffff", "#4f46e5"),
 )
 DEFAULT_PRESET = PRESETS[0]
@@ -57,6 +62,13 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def shift_hue(h, degrees):
+    r, g, b = (c / 255.0 for c in hex_rgb(h))
+    hh, ll, ss = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb((hh + degrees / 360.0) % 1.0, ll, ss)
+    return rgb_hex((r * 255, g * 255, b * 255))
+
+
 def rgba(h, alpha):
     r, g, b = hex_rgb(h)
     return f"rgba({r}, {g}, {b}, {int(alpha * 255)})"
@@ -89,6 +101,10 @@ class Theme:
             "accent": accent,
             "accent_fg": on_accent,
             "accent_hover": mix(accent, fg if dark else "#000000", 0.12),
+            "accent_hi": mix(accent, "#ffffff", 0.18),
+            "accent2": shift_hue(accent, -38),
+            "glow": rgba(accent, 0.32),
+            "surface_hi": mix(base, fg, 0.045 if dark else 0.0),
             "accent_soft": rgba(accent, 0.13),
             "accent_line": rgba(accent, 0.45),
             "ring": rgba(accent, 0.6),
@@ -134,16 +150,25 @@ QWidget#SidebarList, QWidget#Content {{ background: transparent; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 
 QLabel {{ background: transparent; }}
-QLabel[role="title"] {{ font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }}
-QLabel[role="h2"] {{ font-size: 14px; font-weight: 600; }}
-QLabel[role="brand"] {{ font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }}
+QLabel[role="title"] {{ font-size: 26px; font-weight: 700; letter-spacing: -0.7px; }}
+QLabel[role="hero"] {{ font-size: 30px; font-weight: 700; letter-spacing: -0.9px; }}
+QLabel[role="h2"] {{ font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }}
+QLabel[role="brand"] {{ font-size: 14px; font-weight: 700; letter-spacing: -0.2px; }}
 QLabel[role="muted"] {{ color: {t['muted']}; }}
 QLabel[role="small"] {{ color: {t['muted']}; font-size: 12px; }}
+QLabel[role="eyebrow"] {{
+    color: {t['accent']}; font-size: 11px; font-weight: 700; letter-spacing: 1.2px;
+}}
 QLabel[role="section"] {{
     color: {t['subtle']}; font-size: 11px; font-weight: 600;
     letter-spacing: 0.6px; padding: 14px 10px 6px 10px;
 }}
 QLabel[role="value"] {{ color: {t['muted']}; font-family: "{MONO_FAMILY}"; font-size: 12px; }}
+QLabel[role="kbd"] {{
+    font-family: "{MONO_FAMILY}"; font-size: 11px; color: {t['muted']};
+    background: {t['surface2']}; border: 1px solid {t['border']};
+    border-bottom: 2px solid {t['border_strong']}; border-radius: 5px; padding: 1px 6px;
+}}
 QLabel[role="code"] {{
     font-family: "{MONO_FAMILY}"; font-size: 12px; color: {t['fg']};
     background: {t['surface2']}; border: 1px solid {t['border']};
@@ -151,7 +176,8 @@ QLabel[role="code"] {{
 }}
 
 QFrame[role="card"] {{
-    background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 12px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['surface_hi']}, stop:1 {t['surface']});
+    border: 1px solid {t['border']}; border-top-color: {t['border_strong']}; border-radius: 14px;
 }}
 QFrame[role="separator"] {{ background: {t['border']}; max-height: 1px; min-height: 1px; border: none; }}
 
@@ -159,17 +185,26 @@ QPushButton {{
     background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 8px;
     padding: 0 12px; min-height: 32px; font-weight: 500;
 }}
-QPushButton:hover {{ background: {t['surface2']}; }}
+QPushButton:hover {{ background: {t['surface2']}; border-color: {t['border_strong']}; }}
 QPushButton:pressed {{ background: {t['surface3']}; }}
 QPushButton:focus {{ border: 1px solid {t['ring']}; }}
 QPushButton:disabled {{ color: {t['subtle']}; background: {t['surface']}; }}
 QPushButton[variant="primary"] {{
-    background: {t['accent']}; color: {t['accent_fg']}; border: 1px solid {t['accent']};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['accent_hi']}, stop:1 {t['accent']});
+    color: {t['accent_fg']}; border: 1px solid {t['accent']}; font-weight: 600;
 }}
-QPushButton[variant="primary"]:hover {{ background: {t['accent_hover']}; border-color: {t['accent_hover']}; }}
+QPushButton[variant="primary"]:hover {{ background: {t['accent_hi']}; border-color: {t['accent_hi']}; }}
+QPushButton[variant="primary"]:pressed {{ background: {t['accent_hover']}; }}
 QPushButton[variant="primary"]:disabled {{ background: {t['surface2']}; color: {t['subtle']}; border-color: {t['border']}; }}
 QPushButton[variant="ghost"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[variant="ghost"]:hover {{ background: {t['surface2']}; }}
+QPushButton[variant="glass"] {{
+    background: {rgba(t['bg'], 0.55)}; border: 1px solid {rgba(t['fg'], 0.1)}; border-radius: 9px;
+}}
+QPushButton[variant="glass"]:hover {{ background: {rgba(t['fg'], 0.1)}; border-color: {rgba(t['fg'], 0.2)}; }}
+QPushButton[variant="glass"]:checked {{
+    background: {t['accent_soft']}; border-color: {t['accent_line']};
+}}
 QPushButton[variant="danger"] {{ color: {t['danger']}; }}
 QPushButton[variant="danger"]:hover {{ background: {rgba(t['danger'], 0.12)}; border-color: {rgba(t['danger'], 0.4)}; }}
 QPushButton[size="sm"] {{ min-height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }}
