@@ -183,6 +183,100 @@ class TestStudio(unittest.TestCase):
         self.assertTrue(self.pump(2.0, lambda: self.studio.engine.latest[2][idx] != (0, 0, 0)))
         self.win.keyboard.keyPressed.emit("f", False)
 
+    def test_fuzzy_ranking(self):
+        from gui.widgets.palette import Command, fuzzy, rank
+        self.assertIsNone(fuzzy("xyz", "Equalizer Bars"))
+        cmds = [Command(t, "g", None) for t in ("Bass Ripple", "Equalizer Bars", "Run in background")]
+        self.assertEqual(rank(cmds, "eqb")[0].title, "Equalizer Bars")
+        self.assertEqual(rank(cmds, "bg")[0].title, "Run in background")
+        self.assertEqual(len(rank(cmds, "")), 3)
+
+    def test_command_palette_runs_commands(self):
+        self.studio.select_mode("flux")
+        self.win.open_palette()
+        pal = self.win.palette
+        self.pump(0.3)
+        self.assertTrue(pal.isVisible())
+        pal.input.setText("eqb")
+        self.assertEqual(pal.list.current_command().title, "Equalizer Bars")
+        pal._run(pal.list.current_command())
+        self.assertEqual(self.studio.mode.id, "music-bars")
+        self.studio.select_mode("flux")
+
+    def test_focus_mode_and_overlays(self):
+        self.win.toggle_focus()
+        self.assertFalse(self.win.sidebar.isVisible())
+        self.assertFalse(self.win.panel_scroll.isVisible())
+        self.win.toggle_focus()
+        self.assertTrue(self.win.sidebar.isVisible())
+        self.win.show_shortcuts()
+        self.pump(0.1)
+        self.assertFalse(self.win.stage.snapshot().isNull())
+
+    def test_overlays_toggle_and_never_stack(self):
+        from gui.widgets.palette import Overlay
+
+        def open_overlays():
+            self.pump(0.05)
+            return [o for o in self.win.centralWidget().findChildren(Overlay) if o.isVisible()]
+        for o in open_overlays():
+            o.dismiss()
+        for _ in range(5):
+            self.win.show_shortcuts()
+        self.assertEqual(len(open_overlays()), 1)
+        self.win.show_shortcuts()
+        self.assertEqual(len(open_overlays()), 0)
+        self.win.show_shortcuts()
+        self.win.open_palette()
+        shown = open_overlays()
+        self.assertEqual(len(shown), 1)
+        self.assertIs(shown[0], self.win.palette)
+        self.win.open_palette()
+        self.assertEqual(open_overlays(), [])
+
+    def test_color_picker(self):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+
+        from gui.widgets import color_picker
+        from gui.widgets.controls import ColorSwatch
+        sw = ColorSwatch("ff4242")
+        got = []
+        sw.colorChanged.connect(got.append)
+
+        def open_picker():
+            pop = color_picker.ColorPopover(sw, sw.value())
+            pop.picked.connect(sw._picked)
+            return pop
+        pop = open_picker()
+        pop.hex.setText("#00ff00")
+        pop._from_hex()
+        self.assertEqual([e.text() for e in pop.rgb], ["0", "255", "0"])
+        pop.close()
+        self.assertEqual(got, ["00ff00"])
+        self.assertEqual(color_picker.RECENT[0], "00ff00")
+
+        pop = open_picker()
+        pop.field.changed.emit(0.5, 0.5)
+        self.pump(0.1)
+        self.assertEqual(len(got), 2)
+        self.app.sendEvent(pop, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+        self.assertEqual(got[-1], "00ff00")
+        self.assertEqual(sw.value(), "00ff00")
+
+        pop = open_picker()
+        pop.close()
+        self.assertEqual(len(got), 3)
+
+    def test_status_bar_follows_live(self):
+        self.studio.select_mode("solid")
+        self.assertTrue(self.studio.set_send(True))
+        self.assertTrue(self.win.owner.isVisible())
+        self.assertEqual(self.win.owner.text(), "Live: Solid Color")
+        self.win.stop_btn.click()
+        self.assertFalse(self.studio.send)
+        self.assertFalse(self.win.owner.isVisible())
+
     def test_profile_switch(self):
         self.studio.set_profile("aulaf75")
         self.assertEqual(self.win.keyboard.profile.id, "aulaf75")

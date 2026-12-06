@@ -1,11 +1,12 @@
-"""shadcn-style primitives painted with QPainter so they follow the theme
-tokens exactly: Switch, Slider, Segmented, color swatches, badges, banners,
-toasts and a few button helpers."""
-from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
-                            QTimer, QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QFrame, QGraphicsOpacityEffect,
-                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+"""Primitives painted with QPainter so they follow the theme tokens exactly:
+Switch, Slider, Segmented, color swatches, status text, banners, toasts,
+inspector sections and a few button helpers. Everything is flat: hairline
+borders, one accent for state, no glows or gradients."""
+from PySide6.QtCore import (QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
+                            QVariantAnimation, Signal)
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect,
+                               QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from gui import icons, theme
@@ -20,6 +21,13 @@ def qc(name, alpha=None):
     return theme.qcolor(name, alpha)
 
 
+def _font(px, weight=None):
+    f = theme.app_font(px)
+    if weight is not None:
+        f.setWeight(weight)
+    return f
+
+
 # ------------------------------------------------------------------ buttons --
 def button(text="", icon=None, variant=None, size=None, tip=None, tip_body=None):
     b = QPushButton(text)
@@ -31,7 +39,9 @@ def button(text="", icon=None, variant=None, size=None, tip=None, tip_body=None)
     if icon:
         b.setProperty("icon_name", icon)
         _refresh_icon(b)
-        b.setIconSize(QSize(15, 15) if size != "sm" else QSize(14, 14))
+        b.setIconSize(QSize(16, 16))
+    if size == "icon":
+        b.setFixedSize(26, 26)
     if tip:
         set_tip(b, tip, tip_body)
     return b
@@ -41,8 +51,15 @@ def _refresh_icon(b):
     name = b.property("icon_name")
     if not name:
         return
-    color = tok("accent_fg") if b.property("variant") == "primary" else (
-        tok("danger") if b.property("variant") == "danger" else tok("fg"))
+    variant = b.property("variant")
+    if variant == "primary":
+        color = tok("accent_fg")
+    elif variant == "danger":
+        color = tok("danger")
+    elif variant in ("ghost", "glass") and not b.text():
+        color = tok("muted")
+    else:
+        color = tok("fg")
     b.setIcon(icons.icon(name, color, 16))
 
 
@@ -73,9 +90,16 @@ def separator():
     return f
 
 
+def _lerp_color(a, b, k):
+    return QColor(int(a.red() + (b.red() - a.red()) * k),
+                  int(a.green() + (b.green() - a.green()) * k),
+                  int(a.blue() + (b.blue() - a.blue()) * k),
+                  int(a.alpha() + (b.alpha() - a.alpha()) * k))
+
+
 # ------------------------------------------------------------------- switch --
 class Switch(QAbstractButton):
-    """Pill toggle. Emits toggled(bool) like any checkable button."""
+    """Small toggle. Emits toggled(bool) like any checkable button."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -83,12 +107,12 @@ class Switch(QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self._pos = 0.0
-        self._anim = QVariantAnimation(self, duration=140, easingCurve=QEasingCurve.OutCubic)
+        self._anim = QVariantAnimation(self, duration=120, easingCurve=QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._set_pos)
         self.toggled.connect(self._animate)
 
     def sizeHint(self):
-        return QSize(38, 22)
+        return QSize(32, 18)
 
     def _set_pos(self, v):
         self._pos = v
@@ -109,53 +133,49 @@ class Switch(QAbstractButton):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(0, 0, 38, 22).translated(0, (self.height() - 22) / 2)
-        off, on = QColor(tok("surface3")), QColor(tok("accent"))
+        r = QRectF(0.5, (self.height() - 16) / 2 + 0.5, 29, 15)
         k = self._pos
-        track = QColor(
-            int(off.red() + (on.red() - off.red()) * k),
-            int(off.green() + (on.green() - off.green()) * k),
-            int(off.blue() + (on.blue() - off.blue()) * k))
-        if not self.isEnabled():
-            track.setAlphaF(0.5)
         if self.hasFocus():
-            p.setPen(QPen(qc("ring"), 2))
+            p.setPen(QPen(qc("ring"), 1.5))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 13, 13)
+            p.drawRoundedRect(r.adjusted(-1.5, -1.5, 1.5, 1.5), 9, 9)
+        on = self.isChecked()
+        p.setPen(QPen(qc("accent") if on else qc("border_strong"), 1))
+        p.setBrush(_lerp_color(qc("surface3"), qc("accent"), k))
+        if not self.isEnabled():
+            p.setOpacity(0.5)
+        p.drawRoundedRect(r, 7.5, 7.5)
+        d = 11
+        x = r.left() + 2 + (r.width() - d - 4) * k
         p.setPen(Qt.NoPen)
-        p.setBrush(track)
-        p.drawRoundedRect(r, 11, 11)
-        d = 16
-        x = r.left() + 3 + (r.width() - d - 6) * k
-        knob_off, knob_on = QColor(tok("fg")), QColor(tok("accent_fg"))
-        knob = knob_on if k > 0.5 else knob_off
-        p.setBrush(knob)
-        p.drawEllipse(QRectF(x, r.top() + 3, d, d))
+        p.setBrush(_lerp_color(qc("muted"), qc("accent_fg"), k))
+        p.drawEllipse(QRectF(x, r.top() + 2, d, d))
 
 
 # ------------------------------------------------------------------- slider --
 class Slider(QWidget):
-    """Thin track with an accent range and a round thumb. Emits valueChanged
-    continuously while dragging and resetRequested on double-click."""
+    """Thin track with an accent range and a tick at the default value. Emits
+    valueChanged continuously while dragging and resetRequested on double-click."""
 
     valueChanged = Signal(float)
     resetRequested = Signal()
 
-    def __init__(self, minimum, maximum, step=None, value=None, parent=None):
+    def __init__(self, minimum, maximum, step=None, value=None, default=None, parent=None):
         super().__init__(parent)
         self.lo, self.hi = float(minimum), float(maximum)
         self.step = step
+        self.default = default
         self._v = self.lo if value is None else float(value)
         self._hover = False
         self._drag = False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
-        self.setMinimumHeight(24)
+        self.setFixedHeight(20)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def sizeHint(self):
-        return QSize(200, 24)
+        return QSize(180, 20)
 
     def value(self):
         return self._v
@@ -176,10 +196,10 @@ class Slider(QWidget):
         return v
 
     def _track(self):
-        return QRectF(9, self.height() / 2 - 3, self.width() - 18, 6)
+        return QRectF(6, self.height() / 2 - 1.5, self.width() - 12, 3)
 
-    def _frac(self):
-        return 0.0 if self.hi == self.lo else (self._v - self.lo) / (self.hi - self.lo)
+    def _frac_of(self, v):
+        return 0.0 if self.hi == self.lo else (v - self.lo) / (self.hi - self.lo)
 
     def _from_x(self, x):
         tr = self._track()
@@ -190,6 +210,7 @@ class Slider(QWidget):
         if e.button() == Qt.LeftButton:
             self._drag = True
             self._from_x(e.position().x())
+            self.update()
 
     def mouseMoveEvent(self, e):
         if self._drag:
@@ -237,23 +258,29 @@ class Slider(QWidget):
         tr = self._track()
         p.setPen(Qt.NoPen)
         p.setBrush(qc("surface3"))
-        p.drawRoundedRect(tr, 3, 3)
-        x = tr.left() + tr.width() * self._frac()
-        fill = QRectF(tr.left(), tr.top(), x - tr.left(), tr.height())
+        p.drawRoundedRect(tr, 1.5, 1.5)
+        if self.default is not None and self.lo <= self.default <= self.hi:
+            dx = round(tr.left() + tr.width() * self._frac_of(self.default)) + 0.5
+            p.setPen(QPen(qc("subtle"), 1))
+            p.drawLine(QPointF(dx, tr.top() - 3), QPointF(dx, tr.bottom() + 3))
+            p.setPen(Qt.NoPen)
+        x = tr.left() + tr.width() * self._frac_of(self._v)
         p.setBrush(qc("accent"))
-        p.drawRoundedRect(fill, 3, 3)
+        p.drawRoundedRect(QRectF(tr.left(), tr.top(), max(0.0, x - tr.left()), tr.height()), 1.5, 1.5)
         c = QPointF(x, tr.center().y())
-        if self._hover or self._drag or self.hasFocus():
-            p.setBrush(qc("accent", 0.22))
-            p.drawEllipse(c, 12, 12)
-        p.setBrush(qc("bg"))
-        p.setPen(QPen(qc("accent"), 2))
-        p.drawEllipse(c, 7.5, 7.5)
+        if self.hasFocus():
+            p.setPen(QPen(qc("ring"), 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c, 8.5, 8.5)
+        hot = self._hover or self._drag
+        p.setPen(QPen(qc("accent") if hot else qc("border_strong"), 1))
+        p.setBrush(qc("fg"))
+        p.drawEllipse(c, 6, 6)
 
 
 # ---------------------------------------------------------------- segmented --
 class Segmented(QWidget):
-    """Tabs-style single choice. items: [(value, label)]."""
+    """Single choice laid out as joined buttons. items: [(value, label)]."""
 
     valueChanged = Signal(object)
 
@@ -265,12 +292,15 @@ class Segmented(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(34)
+        self.setFixedHeight(26)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
+    def _metrics(self):
+        return QFontMetrics(_font(12))
+
     def sizeHint(self):
-        fm = QFontMetrics(self.font())
-        return QSize(sum(fm.horizontalAdvance(lbl) + 26 for _, lbl in self.items) + 8, 34)
+        fm = self._metrics()
+        return QSize(sum(fm.horizontalAdvance(lbl) + 18 for _, lbl in self.items) + 2, 26)
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -282,10 +312,13 @@ class Segmented(QWidget):
         self._v = v
         self.update()
 
+    def _values(self):
+        return [v for v, _ in self.items]
+
     def _rects(self):
-        r = QRectF(self.rect()).adjusted(3, 3, -3, -3)
-        fm = QFontMetrics(self.font())
-        widths = [fm.horizontalAdvance(lbl) + 26 for _, lbl in self.items]
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        fm = self._metrics()
+        widths = [fm.horizontalAdvance(lbl) + 18 for _, lbl in self.items]
         extra = max(0.0, r.width() - sum(widths)) / len(widths)
         x, out = r.left(), []
         for w in widths:
@@ -315,7 +348,8 @@ class Segmented(QWidget):
             self._select(i)
 
     def keyPressEvent(self, e):
-        idx = [v for v, _ in self.items].index(self._v) if self._v in [v for v, _ in self.items] else 0
+        vals = self._values()
+        idx = vals.index(self._v) if self._v in vals else 0
         if e.key() in (Qt.Key_Right, Qt.Key_Down):
             self._select(min(len(self.items) - 1, idx + 1))
         elif e.key() in (Qt.Key_Left, Qt.Key_Up):
@@ -334,23 +368,18 @@ class Segmented(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(qc("ring") if self.hasFocus() else Qt.transparent, 1))
-        p.setBrush(qc("surface2"))
-        p.drawRoundedRect(outer, 8, 8)
-        for i, (rr, (v, lbl)) in enumerate(zip(self._rects(), self.items)):
+        p.setPen(QPen(qc("ring") if self.hasFocus() else qc("border"), 1))
+        p.setBrush(qc("canvas"))
+        p.drawRoundedRect(outer, 5, 5)
+        rects = self._rects()
+        p.setFont(_font(12))
+        for i, (rr, (v, lbl)) in enumerate(zip(rects, self.items)):
             sel = v == self._v
-            if sel:
-                p.setPen(QPen(qc("border"), 1))
-                p.setBrush(qc("bg"))
-                p.drawRoundedRect(rr, 6, 6)
-            elif i == self._hover:
-                p.setPen(Qt.NoPen)
-                p.setBrush(qc("surface3"))
-                p.drawRoundedRect(rr, 6, 6)
+            if sel or i == self._hover:
+                p.setPen(QPen(qc("border_strong"), 1) if sel else Qt.NoPen)
+                p.setBrush(qc("surface3") if sel else qc("surface"))
+                p.drawRoundedRect(rr.adjusted(1.5, 1.5, -1.5, -1.5), 3.5, 3.5)
             p.setPen(qc("fg") if sel else qc("muted"))
-            f = self.font()
-            f.setWeight(f.Weight.DemiBold if sel else f.Weight.Medium)
-            p.setFont(f)
             p.drawText(rr, Qt.AlignCenter, lbl)
 
 
@@ -361,86 +390,16 @@ PRESET_COLORS = (
 )
 
 
-class ColorPopover(QFrame):
-    """Popup with preset chips, a hex field and the full color dialog."""
-
-    picked = Signal(str)
-
-    def __init__(self, anchor, value):
-        super().__init__(anchor.window(), Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.value = value
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(10)
-        grid = QGridLayout()
-        grid.setSpacing(6)
-        for i, hx in enumerate(PRESET_COLORS):
-            chip = ChipButton(hx, size=24)
-            set_tip(chip, f"#{hx}")
-            chip.clicked.connect(lambda _=False, h=hx: self._choose(h, close=True))
-            grid.addWidget(chip, i // 8, i % 8)
-        lay.addLayout(grid)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.hex = QLineEdit("#" + value)
-        self.hex.setMaxLength(7)
-        self.hex.setFixedWidth(104)
-        self.hex.setFont(theme.mono_font(12))
-        set_tip(self.hex, "Hex color", "Type a color like #ff8800 and press Enter.")
-        self.hex.returnPressed.connect(self._from_hex)
-        row.addWidget(self.hex)
-        more = button("Custom…", icon="palette", size="sm",
-                      tip="Custom color", tip_body="Open the full color picker.")
-        more.clicked.connect(self._dialog)
-        row.addWidget(more)
-        lay.addLayout(row)
-
-    def paintEvent(self, _ev):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(qc("border"), 1))
-        p.setBrush(qc("surface"))
-        p.drawRoundedRect(r, 10, 10)
-
-    def _choose(self, hx, close=False):
-        self.value = hx
-        self.hex.setText("#" + hx)
-        self.picked.emit(hx)
-        if close:
-            self.close()
-
-    def _from_hex(self):
-        s = self.hex.text().strip().lstrip("#")
-        if len(s) == 6 and all(c in "0123456789abcdefABCDEF" for c in s):
-            self._choose(s.lower(), close=True)
-
-    def _dialog(self):
-        start = self.value
-        self.close()
-        dlg = QColorDialog(QColor("#" + start), self.parentWidget())
-        dlg.setOption(QColorDialog.DontUseNativeDialog, True)
-        dlg.setWindowTitle("Pick a color")
-        dlg.currentColorChanged.connect(lambda c: self.picked.emit(c.name()[1:]))
-        if dlg.exec():
-            self.picked.emit(dlg.selectedColor().name()[1:])
-        else:
-            self.picked.emit(start)
-
-    def popup_below(self, anchor):
-        self.adjustSize()
-        pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
-        pos.setY(pos.y() + 6)
-        self.move(pos)
-        self.show()
+def _paint_chip(p, r, hx, outline):
+    p.setPen(QPen(outline, 1))
+    p.setBrush(QColor("#" + hx))
+    p.drawRoundedRect(r, 3, 3)
 
 
 class ChipButton(QAbstractButton):
-    """A color chip (rounded square)."""
+    """A small square color chip; checked chips get an outline."""
 
-    def __init__(self, hx, size=22, parent=None):
+    def __init__(self, hx, size=18, parent=None):
         super().__init__(parent)
         self.hx = hx
         self.setFixedSize(size, size)
@@ -450,17 +409,28 @@ class ChipButton(QAbstractButton):
         self.hx = hx
         self.update()
 
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
+
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setPen(QPen(qc("border_strong") if not self.underMouse() else qc("fg"), 1))
-        p.setBrush(QColor("#" + self.hx))
-        p.drawRoundedRect(r, 6, 6)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if self.isChecked():
+            p.setPen(QPen(qc("fg"), 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r, 4, 4)
+            _paint_chip(p, r.adjusted(2.5, 2.5, -2.5, -2.5), self.hx, QColor(0, 0, 0, 60))
+            return
+        _paint_chip(p, r.adjusted(1, 1, -1, -1), self.hx, qc("muted") if self.underMouse() else qc("border"))
 
 
 class ColorSwatch(QPushButton):
-    """Chip + hex label; opens the ColorPopover. Emits colorChanged(hex)."""
+    """Chip with its hex value (or just the chip when compact); opens the
+    ColorPopover. Emits colorChanged(hex)."""
 
     colorChanged = Signal(str)
 
@@ -469,17 +439,17 @@ class ColorSwatch(QPushButton):
         self._v = value
         self.compact = compact
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(32)
+        self.setFixedHeight(26)
         if compact:
-            self.setFixedWidth(40)
+            self.setFixedWidth(26)
+            self.setStyleSheet("background: transparent; border: none;")
         self.clicked.connect(self._open)
 
     def sizeHint(self):
         if self.compact:
-            return QSize(40, 32)
-        # measured with the font the hex is painted in (QSS overrides setFont)
+            return QSize(26, 26)
         text_w = QFontMetrics(theme.mono_font(12)).horizontalAdvance("#" + self._v)
-        return QSize(7 + 18 + 8 + text_w + 14, 32)
+        return QSize(6 + 14 + 8 + text_w + 10, 26)
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -492,6 +462,7 @@ class ColorSwatch(QPushButton):
         self.update()
 
     def _open(self):
+        from gui.widgets.color_picker import ColorPopover
         pop = ColorPopover(self, self._v)
         pop.picked.connect(self._picked)
         pop.popup_below(self)
@@ -503,38 +474,52 @@ class ColorSwatch(QPushButton):
             self.colorChanged.emit(hx)
 
     def paintEvent(self, ev):
+        if self.compact:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            r = QRectF(self.rect()).adjusted(2.5, 2.5, -2.5, -2.5)
+            hot = self.underMouse() or self.isDown() or self.hasFocus()
+            _paint_chip(p, r, self._v, qc("fg") if hot else qc("border_strong"))
+            return
         super().paintEvent(ev)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         h = self.height()
-        chip = QRectF(7, (h - 18) / 2, 18, 18) if not self.compact else QRectF(
-            (self.width() - 20) / 2, (h - 20) / 2, 20, 20)
-        p.setPen(QPen(qc("border_strong"), 1))
-        p.setBrush(QColor("#" + self._v))
-        p.drawRoundedRect(chip, 5, 5)
-        if not self.compact:
-            p.setFont(theme.mono_font(12))
-            p.setPen(qc("fg"))
-            p.drawText(QRectF(chip.right() + 8, 0, self.width(), h), Qt.AlignVCenter, "#" + self._v)
+        chip = QRectF(6.5, (h - 14) / 2 + 0.5, 13, 13)
+        _paint_chip(p, chip, self._v, qc("border_strong"))
+        p.setFont(theme.mono_font(12))
+        p.setPen(qc("fg"))
+        p.drawText(QRectF(chip.right() + 8, 0, self.width(), h), Qt.AlignVCenter, "#" + self._v)
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
 
 
-# -------------------------------------------------------------------- badge --
+# ------------------------------------------------------------------- status --
 class Badge(QWidget):
-    """Status pill with a colored dot. kind: success | warning | danger | muted | accent."""
+    """A colored dot and a line of text, for device and runtime status.
+    kind: success | warning | danger | muted | accent."""
 
     def __init__(self, text="", kind="muted", parent=None):
         super().__init__(parent)
         self._text, self._kind = text, kind
-        self.setFixedHeight(26)
+        self.setFixedHeight(22)
 
-    def set(self, text, kind):
+    def set(self, text, kind, pulse=False):
         self._text, self._kind = text, kind
         self.updateGeometry()
         self.update()
 
+    def text(self):
+        return self._text
+
     def sizeHint(self):
-        fm = QFontMetrics(self.font())
-        return QSize(fm.horizontalAdvance(self._text) + 34, 26)
+        return QSize(QFontMetrics(_font(12)).horizontalAdvance(self._text) + 16, 22)
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -542,26 +527,14 @@ class Badge(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         dot = {"success": "success", "warning": "warning", "danger": "danger",
                "accent": "accent"}.get(self._kind, "subtle")
-        p.setPen(QPen(qc("border"), 1))
-        p.setBrush(qc("surface"))
-        p.drawRoundedRect(r, 13, 13)
-        c = QPointF(14, r.center().y())
-        if self._kind != "muted":
-            p.setPen(Qt.NoPen)
-            p.setBrush(qc(dot, 0.25))
-            p.drawEllipse(c, 6, 6)
         p.setPen(Qt.NoPen)
         p.setBrush(qc(dot))
-        p.drawEllipse(c, 3.5, 3.5)
-        f = self.font()
-        f.setPixelSize(12)
-        f.setWeight(f.Weight.Medium)
-        p.setFont(f)
-        p.setPen(qc("fg"))
-        p.drawText(QRectF(24, 0, r.width() - 26, r.height()), Qt.AlignVCenter, self._text)
+        p.drawEllipse(QPointF(4, self.height() / 2), 3, 3)
+        p.setFont(_font(12))
+        p.setPen(qc("muted"))
+        p.drawText(QRectF(14, 0, self.width() - 14, self.height()), Qt.AlignVCenter, self._text)
 
 
 # ------------------------------------------------------------------- banner --
@@ -575,14 +548,13 @@ class Banner(QFrame):
         super().__init__(parent)
         self.kind = kind
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 11, 10, 11)
-        lay.setSpacing(12)
+        lay.setContentsMargins(12, 9, 8, 9)
+        lay.setSpacing(10)
         ic = {"info": "info", "warning": "alert", "danger": "alert"}[kind]
-        color = {"info": "info", "warning": "warning", "danger": "danger"}[kind]
-        icl = icon_label(ic, color, 18)
-        lay.addWidget(icl, 0, Qt.AlignTop)
+        self._color = {"info": "info", "warning": "warning", "danger": "danger"}[kind]
+        lay.addWidget(icon_label(ic, self._color, 16), 0, Qt.AlignTop)
         col = QVBoxLayout()
-        col.setSpacing(2)
+        col.setSpacing(1)
         t = label(title)
         t.setStyleSheet("font-weight: 600;")
         col.addWidget(t)
@@ -595,10 +567,8 @@ class Banner(QFrame):
             b.clicked.connect(cb)
             lay.addWidget(b, 0, Qt.AlignVCenter)
         close = button(icon="x", variant="ghost", size="icon", tip="Dismiss")
-        close.setFixedSize(28, 28)
         close.clicked.connect(self._close)
         lay.addWidget(close, 0, Qt.AlignTop)
-        self._color = color
 
     def _close(self):
         self.hide()
@@ -609,22 +579,24 @@ class Banner(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(qc(self._color, 0.4), 1))
-        p.setBrush(qc(self._color, 0.08))
-        p.drawRoundedRect(r, 10, 10)
+        p.setPen(QPen(qc(self._color, 0.35), 1))
+        p.setBrush(qc(self._color, 0.07))
+        p.drawRoundedRect(r, 5, 5)
 
 
 # -------------------------------------------------------------------- toast --
 class Toast(QFrame):
-    def __init__(self, host, text, kind):
+    """A short notification near the bottom-right corner."""
+
+    def __init__(self, host, text, kind, ms):
         super().__init__(host)
         self.kind = kind
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 11, 16, 11)
-        lay.setSpacing(10)
+        lay.setContentsMargins(12, 9, 14, 9)
+        lay.setSpacing(9)
         ic = {"success": "check", "danger": "alert", "warning": "alert"}.get(kind, "info")
-        color = {"success": "success", "danger": "danger", "warning": "warning"}.get(kind, "info")
-        lay.addWidget(icon_label(ic, color, 16))
+        color = {"success": "success", "danger": "danger", "warning": "warning"}.get(kind, "muted")
+        lay.addWidget(icon_label(ic, color, 16), 0, Qt.AlignTop)
         lbl = label(text, wrap=True)
         lbl.setMaximumWidth(340)
         lay.addWidget(lbl)
@@ -632,25 +604,26 @@ class Toast(QFrame):
         self.opacity.setOpacity(0.0)
         self.setGraphicsEffect(self.opacity)
         self.fade = QPropertyAnimation(self.opacity, b"opacity", self)
-        self.fade.setDuration(180)
+        self.fade.setDuration(150)
 
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(QPen(qc("border_strong"), 1))
-        p.setBrush(qc("surface"))
-        p.drawRoundedRect(r, 10, 10)
+        p.setBrush(qc("surface2"))
+        p.drawRoundedRect(r, 6, 6)
 
 
 class ToastHost(QWidget):
     """Transparent overlay that stacks toasts in the bottom-right corner of its
     parent and lets clicks through everywhere else."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, bottom=16):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.toasts = []
+        self.bottom = bottom
         parent.installEventFilter(self)
         self.resize(parent.size())
 
@@ -660,8 +633,8 @@ class ToastHost(QWidget):
             self._layout()
         return False
 
-    def show_toast(self, text, kind="info", ms=3200):
-        t = Toast(self, text, kind)
+    def show_toast(self, text, kind="info", ms=3600):
+        t = Toast(self, text, kind, ms)
         t.adjustSize()
         t.show()
         self.toasts.append(t)
@@ -688,18 +661,17 @@ class ToastHost(QWidget):
             self._layout()
 
     def _layout(self):
-        y = self.height() - 20
+        y = self.height() - self.bottom
         for t in reversed(self.toasts):
             t.adjustSize()
             y -= t.height()
-            t.move(self.width() - t.width() - 20, y)
+            t.move(self.width() - t.width() - 16, y)
             y -= 8
 
 
-# --------------------------------------------------------------------- card --
+# ------------------------------------------------------------------ sections --
 class Card(QFrame):
-    """Rounded bordered panel with an optional title row; collapsible cards
-    toggle their body when the header is clicked."""
+    """Bordered panel with an optional title row, used in dialogs."""
 
     def __init__(self, title=None, icon=None, collapsible=False, collapsed=False, parent=None):
         super().__init__(parent)
@@ -711,32 +683,145 @@ class Card(QFrame):
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setContentsMargins(0, 0, 0, 0)
         self.body_layout.setSpacing(14)
-        self.collapsible = collapsible
+        self.collapsible = False
         if title:
-            head = QHBoxLayout()
-            head.setSpacing(8)
-            if icon:
-                head.addWidget(icon_label(icon, "muted", 15))
             self.title = label(title, "h2")
-            head.addWidget(self.title)
-            head.addStretch(1)
-            if collapsible:
-                self.chev = button(icon="chevron-down", variant="ghost", size="icon",
-                                   tip="Show or hide these settings")
-                self.chev.setFixedSize(26, 26)
-                self.chev.clicked.connect(self.toggle)
-                head.addWidget(self.chev)
-            self.outer.addLayout(head)
+            self.outer.addWidget(self.title)
         self.outer.addWidget(self.body)
-        if collapsible and collapsed:
-            self.body.hide()
+
+
+class Section(QWidget):
+    """An inspector section: a hairline, a small heading and the rows. Folding
+    sections collapse when the heading is clicked."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, title, collapsible=False, collapsed=False, parent=None):
+        super().__init__(parent)
+        self.collapsible = collapsible
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(separator())
+        self.head = QWidget()
+        self.head.setFixedHeight(34)
+        hl = QHBoxLayout(self.head)
+        hl.setContentsMargins(14, 0, 10, 0)
+        hl.setSpacing(4)
+        self.title = label(title, "section")
+        hl.addWidget(self.title)
+        hl.addStretch(1)
+        self.chev = None
+        if collapsible:
+            self.head.setCursor(Qt.PointingHandCursor)
+            self.chev = icon_label("chevron-right" if collapsed else "chevron-down", "subtle", 14)
+            hl.addWidget(self.chev)
+            set_tip(self.head, f"Show or hide {title.lower()} settings")
+        outer.addWidget(self.head)
+        self.body = QWidget()
+        self.body_layout = QVBoxLayout(self.body)
+        self.body_layout.setContentsMargins(14, 0, 14, 14)
+        self.body_layout.setSpacing(12)
+        outer.addWidget(self.body)
+        self.body.setVisible(not (collapsible and collapsed))
 
     def toggle(self):
-        self.body.setVisible(not self.body.isVisible())
-        self.chev.setProperty("icon_name", "chevron-down" if self.body.isVisible() else "chevron-right")
-        _refresh_icon(self.chev)
+        open_ = not self.body.isVisible()
+        self.body.setVisible(open_)
+        self.chev.setPixmap(icons.pixmap("chevron-down" if open_ else "chevron-right", tok("subtle"), 14))
+        self.toggled.emit(open_)
 
     def mousePressEvent(self, e):
-        if self.collapsible and e.position().y() < 44:
+        if self.collapsible and e.position().y() < self.head.geometry().bottom():
             self.toggle()
         super().mousePressEvent(e)
+
+
+# ------------------------------------------------------------- live toggle --
+def _dot_icon(on):
+    pm = QPixmap(32, 32)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    if on:
+        p.setPen(Qt.NoPen)
+        p.setBrush(qc("success"))
+    else:
+        p.setPen(QPen(qc("subtle"), 1.2))
+        p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QPointF(8, 8), 3.5, 3.5)
+    p.end()
+    return QIcon(pm)
+
+
+class LiveToggle(QPushButton):
+    """The "Live" button: when on, the physical board mirrors the preview.
+    A styled push button (so it sizes and renders like its neighbours) with a
+    dot that turns green while live."""
+
+    def __init__(self, text="Live", parent=None):
+        super().__init__(text, parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setProperty("variant", "live")
+        self.setIconSize(QSize(16, 16))
+        self.toggled.connect(self._refresh)
+        theme.ThemeManager.get().changed.connect(self._refresh)
+        self._refresh()
+
+    def set_text(self, text):
+        self.setText(text)
+
+    def setChecked(self, on):
+        super().setChecked(on)
+        self._refresh()
+
+    def _refresh(self, *_):
+        self.setIcon(_dot_icon(self.isChecked()))
+
+
+# ----------------------------------------------------------- command button --
+class CommandButton(QAbstractButton):
+    """Looks like a search field; opens the command palette."""
+
+    def __init__(self, text="Search", shortcut="Ctrl K", parent=None):
+        super().__init__(parent)
+        self._text, self._shortcut = text, shortcut
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(26)
+        self.setMinimumWidth(160)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def sizeHint(self):
+        return QSize(280, 26)
+
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hot = self.underMouse()
+        p.setPen(QPen(qc("ring") if self.hasFocus() else qc("border_strong") if hot else qc("border"), 1))
+        p.setBrush(qc("canvas"))
+        p.drawRoundedRect(r, 5, 5)
+        p.drawPixmap(8, int(r.center().y() - 7), icons.pixmap("search", tok("subtle"), 14))
+        f = _font(13)
+        mono = theme.mono_font(11)
+        kw = QFontMetrics(mono).horizontalAdvance(self._shortcut) + 10
+        p.setFont(f)
+        p.setPen(qc("subtle"))
+        text = QFontMetrics(f).elidedText(self._text, Qt.ElideRight, int(r.width() - 40 - kw))
+        p.drawText(QRectF(28, r.top(), r.width() - 36 - kw, r.height()), Qt.AlignVCenter, text)
+        chip = QRectF(r.right() - kw - 4, r.center().y() - 8, kw, 16)
+        p.setPen(QPen(qc("border_strong"), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(chip, 3, 3)
+        p.setFont(mono)
+        p.setPen(qc("muted"))
+        p.drawText(chip, Qt.AlignCenter, self._shortcut)
