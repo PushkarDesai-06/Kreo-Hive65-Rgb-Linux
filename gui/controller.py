@@ -202,6 +202,8 @@ class Studio(QObject):
     def undo_paint(self):
         if self._paint_undo and "keys" in self.values:
             self.set_values({**self.values, "keys": self._paint_undo.pop()}, undoable=False)
+            if self._stroke:  # undone mid-drag: the rest of the drag is a new step
+                self._stroke = False
 
     # -- presets --------------------------------------------------------------
     def presets(self):

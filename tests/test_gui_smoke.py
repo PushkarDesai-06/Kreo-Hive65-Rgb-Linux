@@ -187,6 +187,14 @@ class TestStudio(unittest.TestCase):
         s.undo_paint()
         s.undo_paint()  # the whole drag is one step
         self.assertIsNone(s.values["keys"])
+        s.begin_stroke()  # undo with the button still down, then keep painting
+        s.paint_keys(["a"])
+        s.undo_paint()
+        s.paint_keys(["s"])
+        s.end_stroke()
+        self.assertEqual(set(s.values["keys"]), {"s"})
+        s.undo_paint()
+        self.assertIsNone(s.values["keys"])
 
     def test_painted_keys_survive_presets_and_other_boards(self):
         s = self.studio
