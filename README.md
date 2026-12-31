@@ -451,6 +451,13 @@ git tag v1.0.0 && git push origin v1.0.0
   is driving it (live preview, a background effect or a terminal command) with
   a button to stop it.
 
+**Per-Key Colors:** pick a paint color in the inspector, then click or drag
+across the on-screen keyboard. Right-click erases, Ctrl+click picks up a key's
+color, and Ctrl+Z undoes the last stroke. The **Quick fill** buttons paint WASD,
+the arrows, letters and so on in one click, and **Unpainted** gives every
+remaining key a background color. Save the result as a preset to keep several
+layouts. **Lights Off** keeps the whole board dark.
+
 **Command palette (Ctrl+K):** type a few letters to jump to any effect or
 preset, switch theme or keyboard model, or run an action like going live,
 running in the background or taking a snapshot. Letters only need to appear
@@ -526,6 +533,7 @@ tray icon needs a tray in your bar (waybar's `tray` module, for example).
 | Ctrl+L   | toggle Live                      |
 | Ctrl+B   | run the effect in the background |
 | Ctrl+S   | save the current setup as preset |
+| Ctrl+Z   | undo painting (Per-Key Colors)   |
 | Ctrl+F   | filter the effect list           |
 | Ctrl+,   | open Settings                    |
 | F11      | focus mode (Esc to leave)        |

@@ -155,6 +155,66 @@ class TestStudio(unittest.TestCase):
         self.studio.delete_preset(pid)
         self.assertIsNone(self.studio.settings.preset(pid))
 
+    def test_painting_keys(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        kb, s = self.win.keyboard, self.studio
+        s.select_mode("keys")
+        s.reset_values()
+
+        def at(name):
+            u, case = kb._metrics()
+            return kb._cap_rect(kb.caps[name], u, case).center().toPoint()
+
+        def drag(a, b, btn=Qt.LeftButton):
+            QTest.mousePress(kb, btn, Qt.NoModifier, at(a))
+            QTest.mouseMove(kb, at(b))
+            QTest.mouseRelease(kb, btn, Qt.NoModifier, at(b))
+        s.set_values({**s.values, "brush": "00ff00"})
+        drag("a", "f")  # one fast move still paints the keys in between
+        self.assertEqual(s.values["keys"], dict.fromkeys("asdf", "00ff00"))
+        self.win.panel._set("brush", "0000ff")  # the panel must not drop painted keys
+        self.assertEqual(len(s.values["keys"]), 4)
+        s.fill_unpainted()
+        self.assertEqual(set(s.values["keys"]), set(kb.order) - s.profile.unlit)
+        self.assertEqual((s.values["keys"]["a"], s.values["keys"]["q"]), ("00ff00", "0000ff"))
+        s.undo_paint()
+        drag("s", "s", Qt.RightButton)
+        self.assertEqual(set(s.values["keys"]), set("adf"))
+        QTest.mouseClick(kb, Qt.LeftButton, Qt.ControlModifier, at("a"))
+        self.assertEqual(s.values["brush"], "00ff00")
+        self.assertIn("key a 00ff00 d 00ff00 f 00ff00", s.command())
+        s.undo_paint()
+        s.undo_paint()  # the whole drag is one step
+        self.assertIsNone(s.values["keys"])
+
+    def test_painted_keys_survive_presets_and_other_boards(self):
+        s = self.studio
+        s.select_mode("keys")
+        s.set_values({"brush": "ff0000", "keys": {"home": "ff0000", "a": "ff0000"}})
+        s.save_preset("Painted")
+        pid = s.presets()[-1]["id"]
+        s.paint_keys(["a"], erase=True)
+        s.apply_preset(pid)
+        self.assertEqual(s.values["keys"], {"home": "ff0000", "a": "ff0000"})
+        try:
+            s.set_profile("aulaf75")  # has no home key
+            idx = [n for n, _c, _r in s.profile.keys_tuples].index("a")
+            self.assertTrue(self.pump(2.0, lambda: s.engine.latest[1] is s.profile
+                                      and s.engine.latest[2][idx] == (255, 0, 0)))
+        finally:
+            s.set_profile("hive65")
+            s.delete_preset(pid)
+
+    def test_running_command_maps_back_to_its_mode(self):
+        from gui import catalog
+        from gui.background import cli_argv, label_for_argv
+        for mode_id, values in (("keys", {"keys": {"a": "ff0000"}}), ("off", {}),
+                                ("solid", {"color": "ff0000"})):
+            mode = catalog.BY_ID[mode_id]
+            argv = cli_argv("hive65", mode.argv(mode.values(values)))
+            self.assertEqual(label_for_argv(argv), mode.label)
+
     def test_background_runner(self):
         self.studio.select_mode("music-bars")
         self.studio.run_in_background()

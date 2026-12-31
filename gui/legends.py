@@ -23,6 +23,17 @@ NAMES = {
     "left": "Left arrow", "right": "Right arrow",
 }
 
+# sets the key painter can fill in one click; keys a board lacks are skipped
+KEY_GROUPS = (
+    ("WASD", tuple("wasd")),
+    ("Arrows", ("up", "left", "down", "right")),
+    ("Letters", tuple("qwertyuiopasdfghjklzxcvbnm")),
+    ("Numbers", tuple("1234567890")),
+    ("F-keys", tuple(f"f{i}" for i in range(1, 13))),
+    ("Modifiers", ("tab", "capslock", "lshift", "rshift", "lctrl", "rctrl", "lwin",
+                   "lalt", "ralt", "fn")),
+)
+
 
 def legend(name, override=None):
     if override is not None:

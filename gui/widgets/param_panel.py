@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QDoubleValidator, QLinearGradient, QPainter, Q
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from color import COLORFUL_PALETTE
-from gui import sources, theme
+from gui import legends, sources, theme
 from gui.widgets.controls import (PRESET_COLORS, ChipButton, ColorSwatch, Section, Segmented,
                                   Slider, Switch, button, label, qc)
 from gui.widgets.tooltip import set_tip
@@ -52,11 +52,14 @@ class GradientBar(QWidget):
 
 class ParamPanel(QWidget):
     changed = Signal(dict)
+    fillRequested = Signal(object)   # key names to paint; None = every unpainted key
+    undoRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.mode = None
         self.values = {}
+        self.board_keys = frozenset()
         self._cards = []
         self._adv_open = False
         self._labels = {}
@@ -76,6 +79,17 @@ class ParamPanel(QWidget):
     def set_values(self, values):
         self.values = dict(values)
         self._rebuild()
+
+    def set_board(self, names):
+        """The keys the current keyboard has, for the quick fill buttons."""
+        self.board_keys = frozenset(names)
+        if self.mode is not None:
+            self._rebuild()
+
+    def sync_keys(self, keys):
+        """Follow keys painted on the preview, without rebuilding the panel."""
+        self.values["keys"] = keys
+        self._mark_modified("keys", keys)
 
     # -- building -------------------------------------------------------------
     def _deps(self):
@@ -145,6 +159,8 @@ class ParamPanel(QWidget):
             lay.addLayout(self._colors(prm, v))
             bar = self._bars[prm.name] = GradientBar(self._color_list(prm, v))
             lay.addWidget(bar)
+        elif prm.kind == "keys":
+            lay.addLayout(self._key_tools(prm))
         elif prm.kind == "choice":
             items = list(zip(prm.choices, prm.labels or [str(c) for c in prm.choices]))
             if len(items) <= 4:
@@ -268,6 +284,28 @@ class ParamPanel(QWidget):
         row.setColumnStretch(CHIPS_PER_ROW, 1)
         return row
 
+    def _key_tools(self, prm):
+        grid = QGridLayout()
+        grid.setSpacing(4)
+        tools = []
+        for text, names in legends.KEY_GROUPS:
+            names = [n for n in names if n in self.board_keys]
+            if names:
+                tools.append((text, f"Paint these keys: {text}.",
+                              lambda _=False, ns=names: self.fillRequested.emit(ns)))
+        tools += [
+            ("Unpainted", "Paint every key that has no color yet, as a background.",
+             lambda: self.fillRequested.emit(None)),
+            ("Undo", "Take back the last stroke or fill (Ctrl+Z).", self.undoRequested.emit),
+            ("Clear all", "Remove the color from every key. Undo brings it back.",
+             lambda: self._set(prm.name, None)),
+        ]
+        for i, (text, body, fn) in enumerate(tools):
+            b = button(text, size="sm", tip=text, tip_body=body)
+            b.clicked.connect(fn)
+            grid.addWidget(b, i // 3, i % 3)
+        return grid
+
     def _color_list(self, prm, v):
         if prm.count_from:
             n = int(self.values.get(prm.count_from, 3))
@@ -327,7 +365,11 @@ class ParamPanel(QWidget):
         self.changed.emit(dict(self.values))
         if rebuild or name in self._deps():
             self._rebuild()
-        elif name in self._labels:
+        else:
+            self._mark_modified(name, value)
+
+    def _mark_modified(self, name, value):
+        if name in self._labels:
             lbl, prm = self._labels[name]
             self._style_label(lbl, value != prm.default)
             if name in self._resets:

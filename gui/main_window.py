@@ -78,6 +78,7 @@ class MainWindow(QMainWindow):
 
         self._wire()
         self.keyboard.set_profile(studio.profile)
+        self.panel.set_board(self.keyboard.order)
         self._refresh_profiles()
         self._on_device(studio.device_state())
         self._on_owner(studio.runner.owner)
@@ -276,7 +277,14 @@ class MainWindow(QMainWindow):
         for b in (self.stage.legends_btn, self.stage.glow_btn):
             b.toggled.connect(lambda _on: self.settings.__setitem__("stage", self.stage.view_prefs()))
         self.panel.changed.connect(s.set_values)
+        self.panel.fillRequested.connect(
+            lambda names: s.fill_unpainted() if names is None else s.paint_keys(names))
+        self.panel.undoRequested.connect(s.undo_paint)
         self.keyboard.keyPressed.connect(s.inject_key)
+        self.keyboard.strokeStarted.connect(s.begin_stroke)
+        self.keyboard.strokeEnded.connect(s.end_stroke)
+        self.keyboard.painted.connect(lambda name, erase: s.paint_keys([name], erase))
+        self.keyboard.colorPicked.connect(self._pick_brush)
         self.stage.snapshotRequested.connect(self.snapshot)
         self.stage.focusRequested.connect(self.toggle_focus)
         self.stage.palette.copied.connect(lambda hx: self._copy(hx, f"Copied {hx}."))
@@ -304,6 +312,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self.live_switch.toggle)
         QShortcut(QKeySequence("Ctrl+B"), self, activated=lambda: s.run_in_background())
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self._save_preset)
+        QShortcut(QKeySequence("Ctrl+Z"), self, activated=s.undo_paint)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.sidebar.search.setFocus)
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_settings)
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.open_palette)
@@ -330,6 +339,7 @@ class MainWindow(QMainWindow):
         self.title.setText(mode.label)
         self.desc.setText(mode.description)
         self.panel.set_mode(mode, values)
+        self.keyboard.set_paint_mode("keys" in values)
         self.sidebar.select("preset:" + preset_id if preset_id else mode.id)
         if self.studio.send:
             self._update_dock()
@@ -340,7 +350,15 @@ class MainWindow(QMainWindow):
         self._update_caption()
         self._mark_active()
 
+    def _pick_brush(self, name):
+        hx = (self.studio.values.get("keys") or {}).get(name)
+        if hx:
+            self.studio.set_values({**self.studio.values, "brush": hx})
+            self.panel.set_values(self.studio.values)
+
     def _on_values(self, values):
+        if "keys" in values:
+            self.panel.sync_keys(values["keys"])
         if self.studio.active_preset:
             self.studio.active_preset = None
             self._set_meta(self.studio.mode, None)
@@ -364,6 +382,7 @@ class MainWindow(QMainWindow):
     def _on_profile(self, profile):
         self._refresh_profiles()
         self.keyboard.set_profile(profile)
+        self.panel.set_board(self.keyboard.order)
         self._update_caption()
 
     def _on_device(self, st):
@@ -469,8 +488,13 @@ class MainWindow(QMainWindow):
 
     def _update_caption(self):
         self.stage.heading.setText(self.studio.profile.name.split(" (")[0])
-        self.caption.setText("Click keys or type to try it" if "keys" in self.studio.mode.needs
-                             else "Hover a key to see its color")
+        if "keys" in self.studio.values:
+            text = "Click or drag to paint · Right-click to erase · Ctrl+click to pick up a color"
+        elif "keys" in self.studio.mode.needs:
+            text = "Click keys or type to try it"
+        else:
+            text = "Hover a key to see its color"
+        self.caption.setText(text)
 
     def _on_engine(self, ev):
         t = ev["type"]
@@ -624,7 +648,7 @@ class MainWindow(QMainWindow):
             self.palette = palette
 
     def _surprise(self):
-        choices = [m for m in catalog.MODES if m.id not in (self.studio.mode.id, "screen")]
+        choices = [m for m in catalog.MODES if m.id not in (self.studio.mode.id, "screen", "keys", "off")]
         mode = random.choice(choices)
         self.studio.select_mode(mode.id)
         self.toast(f"Random effect: {mode.label}.", "info")

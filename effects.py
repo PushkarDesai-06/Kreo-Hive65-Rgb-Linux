@@ -110,6 +110,14 @@ GRADIENT_SPEC = EffectSpec("gradient", (
 
 RAINBOW_SPEC = EffectSpec("rainbow", ())
 
+# the GUI's key painter; the CLI's `key` command takes the same name/color pairs
+KEYS_SPEC = EffectSpec("key", (
+    Param("brush", "color", "ff2200", label="Paint color",
+          tooltip="The color your next click or drag puts on the keys."),
+    Param("keys", "keys", None, positional=True, label="Quick fill",
+          tooltip="Paint a whole set of keys at once with the paint color."),
+))
+
 
 class SolidColor(LightingEffect):
     spec = SOLID_SPEC
@@ -135,6 +143,21 @@ class Rainbow(LightingEffect):
 
     def step(self, canvas, now, t):
         render_rainbow(canvas)
+        return True
+
+
+class KeyColors(LightingEffect):
+    """Each key in its own color, the rest off. Names this board doesn't have
+    (painted on another model) are ignored."""
+
+    spec = KEYS_SPEC
+    animated = False
+
+    def step(self, canvas, now, t):
+        canvas.clear()
+        for name, hx in (self.o.keys or {}).items():
+            if name in canvas.index:
+                canvas.set_key(name, *parse_hex(hx))
         return True
 
 

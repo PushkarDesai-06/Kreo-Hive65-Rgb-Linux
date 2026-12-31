@@ -64,6 +64,9 @@ def _typing(fx, label, icon, desc):
 MODES = (
     Mode("solid", "static", "Solid Color", "solid",
          "Light every key in one color.", effects.SolidColor),
+    Mode("keys", "static", "Per-Key Colors", "keyboard",
+         "Paint each key its own color. Click or drag across the keyboard to paint, "
+         "right-click to erase.", effects.KeyColors),
     Mode("gradient", "static", "Gradient", "gradient",
          "A smooth blend between two colors, left to right.", effects.Gradient),
     Mode("rainbow", "static", "Rainbow", "rainbow",
@@ -72,6 +75,10 @@ MODES = (
          "A rainbow that rolls continuously across the keys.", effects.RainbowWave),
     Mode("flux", "static", "Color Flux", "flux",
          "Soft color blobs drift around and melt into each other.", effects.Flux),
+    # black held like any other color: once a program stops sending frames, the
+    # board goes back to its built-in lighting
+    Mode("off", "static", "Lights Off", "power",
+         "Keep every key dark.", effects.SolidColor, fixed={"color": "000000"}),
 
     _audio("music-wave", "wave", "Spectrum Wave", "music",
            "The music spectrum mirrored around the middle row, like a waveform."),

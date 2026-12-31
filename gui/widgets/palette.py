@@ -363,6 +363,7 @@ SHORTCUTS = (
     ("Ctrl+L", "Live on keyboard"),
     ("Ctrl+B", "Run in background"),
     ("Ctrl+S", "Save as preset"),
+    ("Ctrl+Z", "Undo painting keys"),
     ("Ctrl+F", "Filter effects"),
     ("Ctrl+,", "Settings"),
     ("F11", "Focus mode"),

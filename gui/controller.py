@@ -36,6 +36,8 @@ class Studio(QObject):
         self.device = None
         self.hidden = False
         self.active_preset = None
+        self._paint_undo = []       # earlier key maps, newest last
+        self._stroke = None         # None, or whether this drag is in the undo list yet
 
         self._engine_evt.connect(self._on_engine_event)
         self._sink_evt.connect(self._on_sink_event)
@@ -142,23 +144,64 @@ class Studio(QObject):
         self.mode = mode
         self.values = mode.values(self.settings["params"].get(mode_id))
         self.active_preset = None
+        self._paint_undo.clear()
         self.settings["last_mode"] = mode_id
         self._push()
         self.modeChanged.emit(mode, self.values, None)
 
-    def set_values(self, values):
+    def set_values(self, values, undoable=True):
+        old = self.values
         self.values = self.mode.spec.validate({**values, **self.mode.fixed})
+        if undoable and old.get("keys") != self.values.get("keys"):
+            self._remember_paint(old)
         self.settings["params"][self.mode.id] = self._user_values()
         self.settings.save()
         self.engine.update(self.values)
         self.valuesChanged.emit(self.values)
 
     def reset_values(self):
+        if self.values.get("keys"):
+            self._remember_paint(self.values)
         self.values = self.mode.values({})
         self.settings["params"].pop(self.mode.id, None)
         self.settings.save()
         self.engine.update(self.values)
         self.modeChanged.emit(self.mode, self.values, self.active_preset)
+
+    # -- painting keys ----------------------------------------------------------
+    def _remember_paint(self, values):
+        self._paint_undo = [*self._paint_undo[-99:], values["keys"]]
+
+    def begin_stroke(self):
+        """A drag across several keys is one undo step."""
+        self._stroke = False
+
+    def end_stroke(self):
+        self._stroke = None
+
+    def paint_keys(self, names, erase=False):
+        if "keys" not in self.values:
+            return
+        keys = dict(self.values["keys"] or {})  # a copy: undo and presets keep the old one
+        for name in names:
+            if erase:
+                keys.pop(name, None)
+            else:
+                keys[name] = self.values["brush"]
+        if keys == (self.values["keys"] or {}):
+            return
+        self.set_values({**self.values, "keys": keys}, undoable=not self._stroke)
+        if self._stroke is not None:
+            self._stroke = True
+
+    def fill_unpainted(self):
+        painted = self.values.get("keys") or {}
+        self.paint_keys([n for n, _c, _r in self.profile.keys_tuples
+                         if n not in painted and n not in self.profile.unlit])
+
+    def undo_paint(self):
+        if self._paint_undo and "keys" in self.values:
+            self.set_values({**self.values, "keys": self._paint_undo.pop()}, undoable=False)
 
     # -- presets --------------------------------------------------------------
     def presets(self):
@@ -178,6 +221,7 @@ class Studio(QObject):
         self.mode = catalog.BY_ID[p["mode"]]
         self.values = self.mode.values(p["values"])
         self.active_preset = pid
+        self._paint_undo.clear()
         self.settings["params"][self.mode.id] = self._user_values()
         self.settings["last_mode"] = self.mode.id
         self._push()

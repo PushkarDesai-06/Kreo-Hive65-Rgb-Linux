@@ -318,6 +318,9 @@ def _run(cmd, a, once, profiles, prof_name, dev_override):
     elif cmd == "key":
         k.clear()
         for name, col in zip(a[1::2], a[2::2]):
+            if name.lower() not in k.p.slot:
+                print(f"skipping unknown key {name!r} (not on the {k.p.name})", file=sys.stderr)
+                continue
             k.set_key(name.lower(), *parse_hex(col))
         k.flush()
         if not once:
