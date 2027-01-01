@@ -552,6 +552,9 @@ The window has three parts:
   run it in the background.
 - **Center:** a realistic copy of your keyboard running the effect live. Hover a
   key to see its color. Click keys (or type) to try typing effects.
+  In **Per-Key Colors** (the app's version of the `key` command), click or drag
+  to paint keys, right-click to erase, Ctrl+click to pick up a color and Ctrl+Z
+  to undo.
 - **Below:** the adjustments for that effect. Changes apply instantly. A dot next
   to a setting means it differs from the default, double-clicking a slider
   resets it, and the value box takes exact numbers. **Reset** puts the whole

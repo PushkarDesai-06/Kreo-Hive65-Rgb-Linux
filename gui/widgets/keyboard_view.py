@@ -48,6 +48,10 @@ def _mix(a, b, t):
 class KeyboardView(QWidget):
     keyPressed = Signal(str, bool)   # key name, down
     boardMoved = Signal()            # the board's rectangle changed
+    strokeStarted = Signal()         # paint mode: a click or drag begins...
+    strokeEnded = Signal()           # ...and ends
+    painted = Signal(str, bool)      # paint mode: key, erase
+    colorPicked = Signal(str)        # paint mode: take this key's color
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -57,6 +61,8 @@ class KeyboardView(QWidget):
         self.colors = {}
         self.hover = None
         self.pressed = None
+        self.paint_mode = False
+        self._stroke = None   # paint mode: (button, last position) while dragging
         self.show_legends = True
         self.glow = True
         self._layers = None   # (key, case pixmap, keycaps pixmap)
@@ -70,6 +76,11 @@ class KeyboardView(QWidget):
     def set_legends(self, on):
         self.show_legends = on
         self.update()
+
+    def set_paint_mode(self, on):
+        """Clicks and drags paint keys instead of simulating key presses."""
+        self.paint_mode = on
+        self._end_stroke()
 
     def set_glow(self, on):
         self.glow = on
@@ -141,10 +152,32 @@ class KeyboardView(QWidget):
                        "effects never color it.")
         r, g, b = self.colors.get(name, (0, 0, 0))
         return tip(legends.friendly(name), f"LED color #{r:02x}{g:02x}{b:02x}",
-                   "Click to simulate a key press")
+                   "Click to paint, right-click to erase, Ctrl+click to pick up this color"
+                   if self.paint_mode else "Click to simulate a key press")
 
     # -- input --------------------------------------------------------------
+    def _paint_to(self, pos):
+        """Paint every key between the last position and this one, so a fast
+        drag doesn't skip any."""
+        btn, last = self._stroke
+        self._stroke = (btn, pos)
+        delta = pos - last
+        n = int(max(abs(delta.x()), abs(delta.y())) // 6) + 1
+        done = None
+        for i in range(n + 1):
+            name = self.key_at(last + delta * (i / n))
+            if name and name != done and self.caps[name].lit:
+                self.painted.emit(name, btn == Qt.RightButton)
+            done = name
+
+    def _end_stroke(self):
+        if self._stroke is not None:
+            self._stroke = None
+            self.strokeEnded.emit()
+
     def mouseMoveEvent(self, e):
+        if self._stroke is not None:
+            self._paint_to(e.position())
         name = self.key_at(e.position())
         if name != self.hover:
             self.hover = name
@@ -157,6 +190,16 @@ class KeyboardView(QWidget):
         self.update()
 
     def mousePressEvent(self, e):
+        if self.paint_mode:
+            name = self.key_at(e.position())
+            if e.button() == Qt.LeftButton and e.modifiers() & Qt.ControlModifier:
+                if name and self.caps[name].lit:
+                    self.colorPicked.emit(name)
+            elif e.button() in (Qt.LeftButton, Qt.RightButton) and self._stroke is None:
+                self._stroke = (e.button(), e.position())
+                self.strokeStarted.emit()
+                self._paint_to(e.position())
+            return
         if e.button() != Qt.LeftButton:
             return
         name = self.key_at(e.position())
@@ -166,6 +209,8 @@ class KeyboardView(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, e):
+        if self._stroke is not None and e.button() == self._stroke[0]:
+            self._end_stroke()
         if self.pressed:
             self.keyPressed.emit(self.pressed, False)
             self.pressed = None

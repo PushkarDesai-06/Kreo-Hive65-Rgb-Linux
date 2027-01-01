@@ -18,7 +18,7 @@ _HEX = re.compile(r"^#?[0-9a-fA-F]{6}$")
 @dataclass(frozen=True, eq=False)
 class Param:
     name: str                   # argparse dest and value-dict key
-    kind: str                   # float | int | bool | color | colors | choice | text
+    kind: str                   # float | int | bool | color | colors | keys | choice | text
     default: object = None
     flags: tuple = ()           # CLI option strings; () = not on the CLI
     help: str = None            # argparse help, verbatim
@@ -69,6 +69,11 @@ class Param:
                 if not parts or not all(_HEX.match(p) for p in parts):
                     return None
                 return ",".join(p.lstrip("#").lower() for p in parts)
+            elif self.kind == "keys":  # {key name: hex}; None = nothing painted
+                if not isinstance(v, dict):
+                    return None
+                return {str(k).lower(): c.lstrip("#").lower() for k, c in v.items()
+                        if isinstance(c, str) and _HEX.match(c)} or None
             else:
                 return str(v) or None
         except (TypeError, ValueError):
@@ -158,6 +163,10 @@ class EffectSpec:
         pos, opts = [], []
         for prm in self.params:
             v = values.get(prm.name, prm.default)
+            if prm.kind == "keys":  # name/color pairs, like the CLI's `key` command
+                for name, hx in (v or {}).items():
+                    pos += [name, hx]
+                continue
             if prm.positional:
                 if v is not None and (prm.nargs is None or v != prm.default
                                       or prm.name in force):

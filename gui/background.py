@@ -43,7 +43,9 @@ def label_for_argv(argv):
         if flag in rest and rest.index(flag) + 1 < len(rest):
             sub = rest[rest.index(flag) + 1]
     simple = {"color": "solid", "gradient": "gradient", "rainbow": "rainbow", "wave": "wave",
-              "flux": "flux", "screen": "screen"}
+              "flux": "flux", "screen": "screen", "key": "keys", "off": "off"}
+    if cmd == "color" and rest[:1] == ["000000"]:
+        cmd = "off"
     if cmd in simple:
         return catalog.BY_ID[simple[cmd]].label
     if cmd == "audio":
@@ -52,7 +54,7 @@ def label_for_argv(argv):
     if cmd == "reactive":
         m = catalog.BY_ID.get(f"typing-{sub or 'splash'}")
         return m.label if m else "Typing Effects"
-    return {"key": "Per-key colors", "off": "Lights off", "walk": "Layout mapping"}.get(cmd, cmd)
+    return {"walk": "Layout mapping"}.get(cmd, cmd)
 
 
 def slug(text):
