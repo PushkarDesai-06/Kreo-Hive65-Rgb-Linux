@@ -61,6 +61,7 @@ class KeyboardView(QWidget):
         self.glow = True
         self._layers = None   # (key, case pixmap, keycaps pixmap)
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.ClickFocus)
         self.setMinimumHeight(200)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setAttribute(Qt.WA_TranslucentBackground)
