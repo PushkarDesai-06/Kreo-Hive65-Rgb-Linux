@@ -183,6 +183,18 @@ class TestStudio(unittest.TestCase):
         self.assertTrue(self.pump(2.0, lambda: self.studio.engine.latest[2][idx] != (0, 0, 0)))
         self.win.keyboard.keyPressed.emit("f", False)
 
+    def test_clicking_the_preview_leaves_the_filter_box(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        kb, search = self.win.keyboard, self.win.sidebar.search
+        self.win.activateWindow()
+        search.setFocus()
+        self.assertIs(self.win.focusWidget(), search)
+        u, case = kb._metrics()
+        QTest.mouseClick(kb, Qt.LeftButton, Qt.NoModifier,
+                         kb._cap_rect(kb.caps["q"], u, case).center().toPoint())
+        self.assertIs(self.win.focusWidget(), kb)
+
     def test_fuzzy_ranking(self):
         from gui.widgets.palette import Command, fuzzy, rank
         self.assertIsNone(fuzzy("xyz", "Equalizer Bars"))
